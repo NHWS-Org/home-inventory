@@ -106,37 +106,8 @@ export default function SidebarLayout({ children }: SidebarLayoutProps) {
     <div className="flex h-screen overflow-hidden">
       {/* Sidebar */}
       <div
-        className="relative hidden h-screen w-64 shrink-0 flex-col bg-gray-800 p-4 text-white dark:bg-gray-800 dark:text-gray-300 md:flex"
+        className="hidden h-screen w-64 shrink-0 flex-col overflow-y-auto bg-gray-800 p-4 text-white dark:bg-gray-800 dark:text-gray-300 md:flex"
       >
-        {user && user.username ? (
-          <div className="mb-6">
-            <p className="font-semibold capitalize">Ciao, {user.username}</p>
-            <p className="text-sm capitalize text-gray-300">{user.role?.name}</p>
-            <Link to="/profile" state={{ from: location.pathname + location.search }} className="text-blue-300 text-sm block mt-1">
-              <span className="flex items-center gap-2"><FiUser className="shrink-0"/>Gestione profilo</span>
-            </Link>
-            <button
-              onClick={() => {
-                logout()
-                  .then(() => {
-                    window.location.href = '/'
-                  })
-                  .catch(() => {
-                    window.location.href = '/'
-                  })
-              }}
-              className="text-red-400 text-sm mt-1 block text-left flex items-center gap-1"
-            >
-              <FiLogOut className="inline" />
-              <span>Logout</span>
-            </button>
-          </div>
-        ) : (
-          <Link to="/login" className="block text-blue-300 mb-4">
-            <span className="flex items-center gap-2"><FiLogIn className="shrink-0"/>Login / Registrazione</span>
-          </Link>
-        )}
-
         <nav className="space-y-2">
           <NavLink
             to="/"
@@ -218,6 +189,30 @@ export default function SidebarLayout({ children }: SidebarLayoutProps) {
           </NavLink>
         </nav>
 
+        {user && user.username ? (
+          <div className="mt-4 border-t border-gray-600 pt-3">
+            <p className="px-4 font-semibold capitalize">Ciao, {user.username}</p>
+            <p className="px-4 text-sm capitalize text-gray-300">{user.role?.name}</p>
+            <Link to="/profile" state={{ from: location.pathname + location.search }} className="mt-1 block px-4 text-sm text-blue-300">
+              <span className="flex items-center gap-2"><FiUser className="shrink-0"/>Gestione profilo</span>
+            </Link>
+            <button
+              onClick={() => {
+                logout()
+                  .then(() => { window.location.href = '/' })
+                  .catch(() => { window.location.href = '/' })
+              }}
+              className="mt-1 flex items-center gap-1 px-4 text-left text-sm text-red-400"
+            >
+              <FiLogOut className="inline" /> <span>Logout</span>
+            </button>
+          </div>
+        ) : (
+          <Link to="/login" className="mt-4 block border-t border-gray-600 pt-3 text-blue-300">
+            <span className="flex items-center gap-2"><FiLogIn className="shrink-0"/>Login / Registrazione</span>
+          </Link>
+        )}
+
         <div className="mt-6 border-t border-gray-600 pt-4">
           <button
             type="button"
@@ -231,7 +226,7 @@ export default function SidebarLayout({ children }: SidebarLayoutProps) {
         </div>
 
         {/* Footer */}
-        <div className="absolute bottom-4 left-4 right-4 text-xs text-gray-400">
+        <div className="mt-auto pt-6 text-xs text-gray-400">
           <hr className="mb-2 border-gray-600" />
           <p>API v{apiVersion ?? '...'}</p>
           <p>Frontend v{frontendVersion}</p>
