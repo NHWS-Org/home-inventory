@@ -356,6 +356,7 @@ export default function GlobalBarcodeScan() {
                                   <button disabled={busy || !qty} onClick={() => void setQuantity(m, qty - 1)} className="min-h-12 rounded-xl bg-orange-500 px-3 font-medium text-white hover:bg-orange-600 disabled:opacity-50">−1 pezzo</button>
                                   <input
                                     type="number"
+                                    inputMode="numeric"
                                     min="0"
                                     aria-label={`Quantità per ${m.name}`}
                                     placeholder="Quantità"

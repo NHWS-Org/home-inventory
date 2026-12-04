@@ -46,10 +46,28 @@ test('guest mobile bar only offers Home and Accedi, with About and theme in the 
   await render(null);
   assert.deepEqual(navLabels(), ['Home', 'Accedi']);
   assert.equal(bottomNav().querySelector('a[href="/login"]').textContent.trim(), 'Accedi');
+  assert.ok(document.querySelector('aside[aria-label="Navigazione desktop"] a[href="/login"]'));
   const footer = document.querySelector('footer[aria-label="Informazioni e tema"]');
   assert.ok(footer.querySelector('a[href="/about"]'));
   assert.match(footer.textContent, /Tema: Sistema/);
   assert.equal(document.querySelector('[aria-label="Apri account e preferenze"]'), null);
+});
+
+test('desktop sidebar keeps a compact account control above the independently scrolling links', async () => {
+  await render({ id: 3, username: 'alice', role: { name: 'admin' } });
+  const sidebar = document.querySelector('aside[aria-label="Navigazione desktop"]');
+  const account = sidebar.querySelector('details');
+  const desktopNav = sidebar.querySelector('nav[aria-label="Navigazione laterale"]');
+  assert.ok(sidebar.classList.contains('overflow-hidden'));
+  assert.ok(account.querySelector('summary[aria-label="Account di alice"]'));
+  assert.match(account.querySelector('summary').textContent, /alice.*admin/i);
+  assert.equal(account.nextElementSibling, desktopNav);
+  assert.ok(desktopNav.classList.contains('overflow-y-auto'));
+  assert.ok(desktopNav.classList.contains('flex-1'));
+
+  await act(async () => account.querySelector('summary').click());
+  assert.ok(account.querySelector('a[href="/profile"]'));
+  assert.match(account.textContent, /Modifica profilo.*Esci/s);
 });
 
 test('viewer account sheet hides organization tools', async () => {

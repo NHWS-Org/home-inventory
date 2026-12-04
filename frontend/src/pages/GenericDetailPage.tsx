@@ -232,6 +232,7 @@ function MetadataFieldsSection({
               {definition.field_type === 'NUMBER' && (
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.0001"
                   className="w-full border rounded p-1 dark:bg-gray-800"
                   value={currentValue}
@@ -1630,6 +1631,7 @@ useEffect(() => {
                     </button>
                     <input
                       type="number"
+                      inputMode="numeric"
                       min="0"
                       className="min-h-12 w-full border rounded p-2 text-center"
                       value={newItemQuantity}
@@ -1835,6 +1837,7 @@ useEffect(() => {
                       </button>
                       <input
                         type="number"
+                        inputMode="numeric"
                         min="0"
                         className="min-h-12 w-full border rounded p-2 text-center"
                         value={itemBeingEdited.quantity}

@@ -110,7 +110,7 @@ function dateControl(value: DateDraft, onChange: (value: DateDraft) => void, lab
     {value.mode === "date"
       ? <input aria-label={`${label}: data`} type="date" className={textControl} value={value.date} onChange={event => onChange({ ...value, date: event.target.value })} />
       : value.mode === "relative"
-        ? <input aria-label={`${label}: giorni`} type="number" step="1" className={textControl} placeholder="es. -3 o 7" value={value.days} onChange={event => onChange({ ...value, days: event.target.value })} />
+        ? <input aria-label={`${label}: giorni`} type="number" inputMode="numeric" step="1" className={textControl} placeholder="es. -3 o 7" value={value.days} onChange={event => onChange({ ...value, days: event.target.value })} />
         : <p className="flex min-h-11 items-center rounded-xl bg-gray-50 px-3 text-sm text-gray-600 dark:bg-gray-800 dark:text-gray-300">Data calcolata in base al fuso orario scelto</p>}
   </div>;
 }
@@ -329,8 +329,8 @@ export function FilterEditor({ filter, fields, onClose, onSaved }: {
                           <label className="block text-xs font-semibold">A {dateControl(row.range_to, value => updateRow(index, { range_to: value }), "Data finale")}</label>
                         </>
                         : <div className="grid gap-3 sm:grid-cols-2">
-                          <label className="text-xs font-semibold">Da<input type="number" className={textControl} value={row.range_from.date} onChange={event => updateRow(index, { range_from: { ...row.range_from, date: event.target.value } })} /></label>
-                          <label className="text-xs font-semibold">A<input type="number" className={textControl} value={row.range_to.date} onChange={event => updateRow(index, { range_to: { ...row.range_to, date: event.target.value } })} /></label>
+                          <label className="text-xs font-semibold">Da<input type="number" inputMode="decimal" className={textControl} value={row.range_from.date} onChange={event => updateRow(index, { range_from: { ...row.range_from, date: event.target.value } })} /></label>
+                          <label className="text-xs font-semibold">A<input type="number" inputMode="decimal" className={textControl} value={row.range_to.date} onChange={event => updateRow(index, { range_to: { ...row.range_to, date: event.target.value } })} /></label>
                         </div>}
                     </div>}
                     {!isNullOp && field && row.operator !== "between" && <label className="mt-3 block text-xs font-semibold text-gray-600 dark:text-gray-300">Valore
@@ -340,7 +340,7 @@ export function FilterEditor({ filter, fields, onClose, onSaved }: {
                           ? <select className={textControl} value={String(row.value)} onChange={event => updateRow(index, { value: event.target.value === "true" })}><option value="false">No</option><option value="true">Sì</option></select>
                           : field.field_type === "LIST"
                             ? <select className={textControl} value={String(row.value)} onChange={event => updateRow(index, { value: event.target.value })}><option value="">Seleziona…</option>{field.list_options?.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
-                            : <input type={field.field_type === "NUMBER" ? "number" : "text"} step={field.field_type === "NUMBER" ? "any" : undefined} className={textControl} value={String(row.value)} onChange={event => updateRow(index, { value: event.target.value })} />}
+                            : <input type={field.field_type === "NUMBER" ? "number" : "text"} inputMode={field.field_type === "NUMBER" ? "decimal" : undefined} step={field.field_type === "NUMBER" ? "any" : undefined} className={textControl} value={String(row.value)} onChange={event => updateRow(index, { value: event.target.value })} />}
                     </label>}
                   </div>;
                 })}

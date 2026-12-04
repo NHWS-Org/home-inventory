@@ -67,6 +67,7 @@ test('filter editor rejects an empty typed value instead of reporting a false sa
   await act(async () => root.render(createElement(FilterEditor, {
     filter: null, fields: numericFields, onClose() {}, onSaved() {},
   })));
+  assert.equal(document.querySelector('input[type="number"]')?.getAttribute('inputmode'), 'decimal');
   const name = document.querySelector('input[placeholder="Es. Scorte da riordinare"]');
   await act(async () => {
     Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(name, 'Filtro di test');

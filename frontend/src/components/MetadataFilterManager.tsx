@@ -636,6 +636,7 @@ export default function MetadataFilterManager({
                             <div className="grid gap-2 sm:grid-cols-2">
                               <input
                                 type={row.kind === 'NUMBER' ? 'number' : 'date'}
+                                inputMode={row.kind === 'NUMBER' ? 'decimal' : undefined}
                                 value={row.rangeFrom}
                                 onChange={(event) => setRows((current) => current.map((r) =>
                                   r.id === row.id ? { ...r, rangeFrom: event.target.value } : r,
@@ -646,6 +647,7 @@ export default function MetadataFilterManager({
                               />
                               <input
                                 type={row.kind === 'NUMBER' ? 'number' : 'date'}
+                                inputMode={row.kind === 'NUMBER' ? 'decimal' : undefined}
                                 value={row.rangeTo}
                                 onChange={(event) => setRows((current) => current.map((r) =>
                                   r.id === row.id ? { ...r, rangeTo: event.target.value } : r,
@@ -669,6 +671,7 @@ export default function MetadataFilterManager({
                           ) : (
                             <input
                               type={row.kind === 'NUMBER' ? 'number' : 'date'}
+                              inputMode={row.kind === 'NUMBER' ? 'decimal' : undefined}
                               value={row.valueText}
                               onChange={(event) => setRows((current) => current.map((r) =>
                                 r.id === row.id ? { ...r, valueText: event.target.value } : r,
