@@ -1,3 +1,6 @@
+x-common-environment: &common-environment
+  TZ: ${TZ:-Europe/Rome}
+
 services:
   postgres:
     image: postgres:18
@@ -5,10 +8,10 @@ services:
     profiles: ["postgres"]
     restart: always
     environment:
+      <<: *common-environment
       POSTGRES_USER: ${POSTGRES_USER:-admin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-admin}
       POSTGRES_DB: ${POSTGRES_DB:-inventory}
-      TZ: Europe/Rome
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
@@ -22,11 +25,11 @@ services:
     profiles: ["mysql"]
     restart: always
     environment:
-      MARIADB_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-admin}
+      <<: *common-environment
+      MARIADB_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-Adminr00tpwd}
       MARIADB_USER: ${MYSQL_USER:-admin}
       MARIADB_PASSWORD: ${MYSQL_PASSWORD:-admin}
       MARIADB_DATABASE: ${MYSQL_DATABASE:-inventory}
-      TZ: Europe/Rome
     volumes:
       - mysqldata:/var/lib/mysql
     healthcheck:
@@ -38,6 +41,11 @@ services:
     build: ./backend
     container_name: inventory-backend
     restart: always
+    healthcheck:
+      interval: 5s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
     environment:
       FASTAPI_ROOT_PATH: /api
       SECRET_KEY: ${SECRET_KEY:-AUTO}
@@ -51,10 +59,32 @@ services:
     #  - "8001:8000"
     env_file:
       - .env.dev
+      # Configure optional Web Push/VAPID here; API and worker must use the same key file.
       - path: backend/.env
         required: false
     volumes:
       - backenddata:/app/data
+
+  notification-worker:
+    build: ./backend
+    profiles: ["notifications"]
+    entrypoint: ["python", "-m", "notification_worker"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "notification_worker", "--healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    restart: unless-stopped
+    env_file:
+      - .env.dev
+      - path: backend/.env
+        required: false
+    volumes:
+      - backenddata:/app/data
+    depends_on:
+      backend:
+        condition: service_healthy
 
   frontend:
     build: ./frontend
@@ -62,15 +92,24 @@ services:
     restart: always
     environment:
       BACKEND_BASE_URL: http://backend:8000
+      FRONTEND_HTTPS_PORT: ${FRONTEND_PORT:-443}
       APP_ENV_LABEL: LOCAL
+      TLS_HOSTS: ${TLS_HOSTS:-}
+      TLS_CERT_FILE: ${TLS_CERT_FILE:-}
+      TLS_KEY_FILE: ${TLS_KEY_FILE:-}
     env_file:
       - .env.dev
     ports:
-      - "3000:80"
+      - "${FRONTEND_HTTP_PORT:-80}:80"
+      - "${FRONTEND_PORT:-443}:443"
+    volumes:
+      - frontendtls:/var/lib/frontend-tls
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   backenddata:
   pgdata:
   mysqldata:
+  frontendtls:

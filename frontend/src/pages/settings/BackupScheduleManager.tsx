@@ -91,6 +91,7 @@ export default function BackupScheduleManager({ currentConfig, onSaved }: Backup
             Minuto
             <input
               type="number"
+              inputMode="numeric"
               value={schedule.interval_minutes ?? ""}
               onChange={(e) => setSchedule({ ...schedule, interval_minutes: Number(e.target.value) })}
               className="border rounded p-1"
@@ -106,6 +107,7 @@ export default function BackupScheduleManager({ currentConfig, onSaved }: Backup
               Ora
               <input
                 type="number"
+                inputMode="numeric"
                 value={schedule.interval_hours ?? ""}
                 onChange={(e) => setSchedule({ ...schedule, interval_hours: Number(e.target.value) })}
                 className="border rounded p-1"
@@ -117,6 +119,7 @@ export default function BackupScheduleManager({ currentConfig, onSaved }: Backup
               Minuto
               <input
                 type="number"
+                inputMode="numeric"
                 value={schedule.interval_minutes ?? ""}
                 onChange={(e) => setSchedule({ ...schedule, interval_minutes: Number(e.target.value) })}
                 className="border rounded p-1"
@@ -133,6 +136,7 @@ export default function BackupScheduleManager({ currentConfig, onSaved }: Backup
               Giorno (0 = lunedì)
               <input
                 type="number"
+                inputMode="numeric"
                 value={schedule.interval_days ?? ""}
                 onChange={(e) => setSchedule({ ...schedule, interval_days: Number(e.target.value) })}
                 className="border rounded p-1"
@@ -144,6 +148,7 @@ export default function BackupScheduleManager({ currentConfig, onSaved }: Backup
               Ora
               <input
                 type="number"
+                inputMode="numeric"
                 value={schedule.interval_hours ?? ""}
                 onChange={(e) => setSchedule({ ...schedule, interval_hours: Number(e.target.value) })}
                 className="border rounded p-1"
@@ -155,6 +160,7 @@ export default function BackupScheduleManager({ currentConfig, onSaved }: Backup
               Minuto
               <input
                 type="number"
+                inputMode="numeric"
                 value={schedule.interval_minutes ?? ""}
                 onChange={(e) => setSchedule({ ...schedule, interval_minutes: Number(e.target.value) })}
                 className="border rounded p-1"
@@ -169,6 +175,7 @@ export default function BackupScheduleManager({ currentConfig, onSaved }: Backup
           Retention (numero massimo di backup da mantenere)
           <input
             type="number"
+            inputMode="numeric"
             value={schedule.retention}
             onChange={(e) => setSchedule({ ...schedule, retention: Number(e.target.value) })}
             className="border rounded p-1"

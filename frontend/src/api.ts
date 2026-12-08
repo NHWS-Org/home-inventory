@@ -22,6 +22,7 @@ import {
   ItemMetadataValue,
   ItemMetadataValueCreate,
   ItemMetadataValueUpdate,
+  ItemMetadataValueUpsert,
   ItemMetadataBulkUpsertRequest,
   TextMetadataFilterRequest,
   TextMetadataFilterResponse,
@@ -60,6 +61,11 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error?.response?.status === 401) {
+      const requestAuthorization = error.config?.headers?.Authorization;
+      const currentToken = localStorage.getItem('access_token');
+      if (typeof requestAuthorization === 'string' && requestAuthorization !== `Bearer ${currentToken}`) {
+        return Promise.reject(error);
+      }
       localStorage.removeItem('access_token');
       if (
         typeof window !== 'undefined' &&
@@ -163,6 +169,41 @@ export async function revokeDeviceSession(sessionId: number): Promise<void> {
   await api.delete(`/auth/sessions/${sessionId}`);
 }
 
+export interface PushConfiguration {
+  public_key: string;
+  payload_mode: "detailed";
+  ttl_seconds: number;
+}
+
+export interface PushSubscriptionRecord {
+  id: number;
+  created_at: string;
+  expires_at: string;
+}
+
+export async function getPushConfiguration(): Promise<PushConfiguration> {
+  return (await api.get<PushConfiguration>("/notifications/push/config")).data;
+}
+
+export async function getPushSubscriptions(): Promise<PushSubscriptionRecord[]> {
+  return (await api.get<PushSubscriptionRecord[]>("/notifications/push/subscriptions")).data;
+}
+
+export async function savePushSubscription(subscription: PushSubscriptionJSON): Promise<{
+  id: number;
+  expires_at: string;
+  payload_mode: "detailed";
+}> {
+  return (await api.post("/notifications/push/subscriptions", {
+    ...subscription,
+    consent: true,
+  })).data;
+}
+
+export async function deletePushSubscription(subscriptionId: number): Promise<void> {
+  await api.delete(`/notifications/push/subscriptions/${subscriptionId}`);
+}
+
 /* REGISTRAZIONE UTENTI */
 export async function registerUser(username: string, password: string, email: string): Promise<void> {
   await api.post("/auth/register", {
@@ -188,6 +229,10 @@ export async function getUsers(): Promise<User[]> {
 export async function getApiVersion(): Promise<{ version: string }> {
   const response = await api.get<{ version: string }>("/system/version");
   return response.data;
+}
+
+export async function getRecentItemsLimit(): Promise<number> {
+  return (await api.get<{ limit: number }>("/system/recent-items-limit")).data.limit;
 }
 
 export interface AboutStats {
@@ -386,6 +431,7 @@ export async function createItem(data: {
   priority?: number;
   inventory_id: number;
   barcodes?: { code: string; format?: string | null }[];
+  metadata_values?: ItemMetadataValueUpsert[];
 }): Promise<InventoryItem> {
   const response = await api.post('/item/', data);
   return response.data as InventoryItem;

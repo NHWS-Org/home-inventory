@@ -412,6 +412,7 @@ export default function MetadataDefinitionsPage() {
                   className="w-full rounded border px-3 py-2 dark:bg-gray-900"
                   min={0}
                   type="number"
+                  inputMode="numeric"
                   value={definitionFormState.sortOrder}
                   onChange={(event) => setDefinitionFormState((current) => ({
                     ...current,

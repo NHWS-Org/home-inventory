@@ -2,9 +2,12 @@ import json
 from typing import Any, List, cast
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from models import User, Item, Inventory, ItemVersion, ItemBarcode
 from assignment_service import apply_check_change, build_assignment_summary, pending_assigned_by_source
+from notification_service import emit_item_change, emit_item_created, emit_item_deleted, emit_item_updated, emit_removed_item_links, remove_resource_events
+from quantity_changes import QUANTITY_MERGE_WINDOW_SECONDS
 from dependencies import get_db
 from schemas import ItemCreate, ItemUpdate, ItemDelete, ItemMetadataValueResponse, ItemResponse, ItemVersionResponse, VersionBulkDeleteRequest, ItemBarcodeCreate, ItemBarcodeResponse
 from barcode_service import normalize_code
@@ -14,7 +17,14 @@ from fastapi import status
 from datetime import datetime, timezone, timedelta
 
 router = APIRouter()
-QUANTITY_MERGE_WINDOW_SECONDS = 45
+
+
+def _lock_checklist(db: Session, item_id: int) -> None:
+    # Serialize completion transitions across different rows, including on SQLite.
+    db.execute(update(Inventory).where(
+        Inventory.id == select(Item.inventory_id).where(Item.id == item_id).scalar_subquery(),
+        Inventory.type == "CHECKLIST",
+    ).values(data_mod=Inventory.data_mod))
 
 
 def _utc_now_naive() -> datetime:
@@ -62,6 +72,7 @@ def _write_item_version(
 ) -> None:
     diff: dict = {}
     new_snapshot = None
+    changed_at = _utc_now_naive()
     if old_snapshot and operation == "UPDATE":
         new_snapshot = _snapshot_item(item)
         for key, new_val in new_snapshot.items():
@@ -76,6 +87,8 @@ def _write_item_version(
         # Evita versioni vuote quando non cambia nulla
         if not diff:
             return
+
+        emit_item_updated(db, item, list(diff), user.id)
 
         # Accorpa aggiornamenti consecutivi di sola quantita in una sola versione
         # (stesso item, stesso utente, finestra temporale breve)
@@ -105,7 +118,7 @@ def _write_item_version(
                 and last_operation == "UPDATE"
                 and last_changed_by_id == user.id
                 and last_changed_at is not None
-                and last_changed_at >= _utc_now_naive() - timedelta(seconds=QUANTITY_MERGE_WINDOW_SECONDS)
+                and last_changed_at >= changed_at - timedelta(seconds=QUANTITY_MERGE_WINDOW_SECONDS)
             ):
                 try:
                     previous_diff = json.loads(last_diff_raw) if last_diff_raw else {}
@@ -116,12 +129,16 @@ def _write_item_version(
                 if set(previous_diff.keys()) == {"quantity"}:
                     qty_from = previous_diff.get("quantity", {}).get("from", old_snapshot.get("quantity"))
                     qty_to = new_snapshot.get("quantity")
+                    emit_item_change(
+                        db, item, old_snapshot, user.id, now=changed_at,
+                        merge_previous_at=last_changed_at,
+                    )
 
                     # Se qty_from == qty_to, le modifiche si annullano: non registrare nulla
                     # MA solo se siamo ancora entro la finestra di merge (doppio check per sicurezza)
                     if qty_from == qty_to:
                         # Verifica ancora che siamo dentro la finestra (re-check per edge cases)
-                        time_since_last = (_utc_now_naive() - last_changed_at).total_seconds()
+                        time_since_last = (changed_at - last_changed_at).total_seconds()
                         if time_since_last <= QUANTITY_MERGE_WINDOW_SECONDS:
                             # Rimuovi la versione precedente dal db poiché è stata annullata
                             db.delete(last_version)
@@ -133,11 +150,15 @@ def _write_item_version(
                     setattr(last_version, "quantity", item.quantity)
                     setattr(last_version, "priority", item.priority)
                     setattr(last_version, "inventory_id", item.inventory_id)
-                    setattr(last_version, "changed_at", _utc_now_naive())
+                    setattr(last_version, "changed_at", changed_at)
                     setattr(last_version, "changed_by_username", user.username)
                     setattr(last_version, "diff", json.dumps({"quantity": {"from": qty_from, "to": qty_to}}))
                     return
 
+        emit_item_change(db, item, old_snapshot, user.id, now=changed_at)
+
+    if operation == "CREATE" and extra_diff:
+        diff.update(extra_diff)
     item_id = cast(int, item.id)
     inventory_id = cast(int, item.inventory_id)
     version = ItemVersion(
@@ -149,7 +170,7 @@ def _write_item_version(
         priority=item.priority,
         version_num=_next_item_version_num(db, item_id),
         operation=operation,
-        changed_at=_utc_now_naive(),
+        changed_at=changed_at,
         changed_by_id=user.id,
         changed_by_username=user.username,
         diff=json.dumps(diff) if diff else None,
@@ -165,11 +186,15 @@ def _dedupe_barcodes(payloads: List[ItemBarcodeCreate]) -> list[tuple[str, str |
     return list(seen.items())
 
 def _ensure_barcode_free(db: Session, code: str, inventory_id: int, exclude_item_id: int | None = None) -> None:
-    """Un codice identifica un solo item per inventario: segnala 409 con l'item in conflitto."""
+    """Un codice identifica al massimo un item per tipo di contenitore."""
+    inventory = db.get(Inventory, inventory_id)
+    if inventory is None:
+        raise HTTPException(status_code=404, detail="Contenitore non trovato")
     query = (
         db.query(Item)
         .join(ItemBarcode, ItemBarcode.item_id == Item.id)
-        .filter(ItemBarcode.code == code, Item.inventory_id == inventory_id)
+        .join(Inventory, Inventory.id == Item.inventory_id)
+        .filter(ItemBarcode.code == code, Inventory.type == inventory.type)
     )
     if exclude_item_id is not None:
         query = query.filter(Item.id != exclude_item_id)
@@ -177,8 +202,20 @@ def _ensure_barcode_free(db: Session, code: str, inventory_id: int, exclude_item
     if other:
         raise HTTPException(
             status_code=409,
-            detail=f"Codice {code} gia' associato all'item '{other.name}' (id {other.id}) in questo inventario",
+            detail=f"Codice {code} già associato a un item {'di una lista' if cast(str, inventory.type) == 'CHECKLIST' else 'di un inventario'}",
         )
+
+def _flush_barcode_changes(db: Session) -> None:
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        message = str(exc.orig)
+        if "uq_item_barcodes_type_code" in message or (
+            "item_barcodes.container_type" in message and "item_barcodes.code" in message
+        ):
+            db.rollback()
+            raise HTTPException(status_code=409, detail="Codice già associato a un item dello stesso tipo di contenitore") from exc
+        raise
 
 def _assignment_fields(db: Session, item: Item) -> dict:
     if item.inventory is not None and item.inventory.type == "CHECKLIST":
@@ -251,14 +288,22 @@ def create_item(item: ItemCreate, db: Session = Depends(get_db), user=Depends(ge
     new_barcodes = _dedupe_barcodes(item.barcodes)
     for code, _fmt in new_barcodes:
         _ensure_barcode_free(db, code, cast(int, inventory.id))
-    db_item = Item(**item.model_dump(exclude={"barcodes"}))
+    db_item = Item(**item.model_dump(exclude={"barcodes", "metadata_values"}))
     db_item.user_ins = user.id
     db_item.user_mod = user.id
     for code, fmt in new_barcodes:
-        db_item.barcodes.append(ItemBarcode(code=code, format=fmt, user_ins=user.id, user_mod=user.id))
+        db_item.barcodes.append(ItemBarcode(code=code, format=fmt, container_type=inventory.type, user_ins=user.id, user_mod=user.id))
     db.add(db_item)
-    db.flush()                                   # ottieni db_item.id senza commit
-    _write_item_version(db, db_item, "CREATE", user)
+    _flush_barcode_changes(db)                    # ottieni db_item.id senza commit
+    metadata_changes = []
+    if item.metadata_values:
+        from routes.metadata import _upsert_metadata_values
+        _, metadata_changes = _upsert_metadata_values(db, db_item, inventory, user, item.metadata_values)
+    _write_item_version(
+        db, db_item, "CREATE", user,
+        extra_diff={"metadata": metadata_changes} if metadata_changes else None,
+    )
+    emit_item_created(db, db_item, user.id)
     db.commit()
     db.refresh(db_item)
     inventory.data_mod = datetime.now(timezone.utc)
@@ -276,6 +321,7 @@ def update_item(
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    _lock_checklist(db, item_id)
     item = db.query(Item).get(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Item non trovato")
@@ -295,6 +341,7 @@ def update_item(
             raise HTTPException(status_code=403, detail="Accesso negato all'inventario di destinazione")
         for barcode in item.barcodes:
             _ensure_barcode_free(db, cast(str, barcode.code), new_inventory_id, exclude_item_id=cast(int, item.id))
+            barcode.container_type = target_inventory.type
     priority_inventory = target_inventory or item.inventory
     if priority_inventory.type != "CHECKLIST":
         if update_data.get("priority", 0) != 0:
@@ -306,6 +353,8 @@ def update_item(
             if isinstance(value, (int, float)) and value < 0:
                 raise HTTPException(status_code=400, detail=f"{field} non può essere negativo")
         setattr(item, field, value)
+    if target_inventory is not None:
+        _flush_barcode_changes(db)
     item.user_mod = user.id
     if "quantity" in update_data:
         apply_check_change(
@@ -352,9 +401,9 @@ def add_item_barcode(item_id: int, payload: ItemBarcodeCreate, db: Session = Dep
 
     old_snapshot = _snapshot_item(item)
     old_codes = [b.code for b in item.barcodes]
-    barcode = ItemBarcode(item_id=item.id, code=code, format=payload.format, user_ins=user.id, user_mod=user.id)
+    barcode = ItemBarcode(item_id=item.id, code=code, format=payload.format, container_type=item.inventory.type, user_ins=user.id, user_mod=user.id)
     db.add(barcode)
-    db.flush()
+    _flush_barcode_changes(db)
     db.refresh(item)
     item.user_mod = user.id
     _write_item_version(
@@ -403,6 +452,9 @@ def delete_item(item_id: int, delete: ItemDelete, db: Session = Depends(get_db),
     _write_item_version(db, item, "DELETE", user)   # registra prima della delete
     item.inventory.data_mod = datetime.now(timezone.utc)
     item.inventory.user_mod = user.id
+    emit_removed_item_links(db, [item.id], user.id)
+    remove_resource_events(db, item_id=item.id)
+    emit_item_deleted(db, item, user.id)
     db.delete(item)
     db.commit()
     return {"detail": "Item eliminato"}
@@ -453,6 +505,7 @@ def rollback_item(
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    _lock_checklist(db, item_id)
     # Security: Verify authorization and resource existence before evaluating rollback parameters
     # to prevent ID enumeration oracles and unauthorized probing of version numbers.
     item = db.query(Item).get(item_id)

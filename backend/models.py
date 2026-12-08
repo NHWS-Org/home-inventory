@@ -16,10 +16,12 @@ from sqlalchemy import (
     UniqueConstraint,
     CheckConstraint,
     JSON,
+    Index,
 )
 from sqlalchemy.ext.declarative import declared_attr
 from sqlalchemy.orm import relationship, sessionmaker, declarative_base, Session
 from enum import Enum
+from uuid import uuid4
 
 Base = declarative_base()
 PortableString = String().with_variant(Text(), "mysql")
@@ -80,6 +82,7 @@ class User(Base, LoggingData):
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String(255), unique=True, index=True)
     hashed_password = Column(String(255))
+    auth_revoked_before = Column(BigInteger, nullable=True)
     role_id = Column(Integer, ForeignKey("roles.id"), nullable=False)
     is_blocked = Column(Boolean, default=False)
     email = Column(String(255), nullable=True)
@@ -121,6 +124,118 @@ class DeviceSession(Base):
     revoked_at = Column(DateTime, nullable=True)
 
     user = relationship("User")
+
+################################################
+class NotificationEvent(Base):
+    __tablename__ = "notification_events"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'processing', 'completed', 'failed')",
+            name="ck_notification_events_status",
+        ),
+        CheckConstraint("attempts >= 0", name="ck_notification_events_attempts"),
+        Index("ix_notification_events_pending", "status", "available_at"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    event_key = Column(String(36), unique=True, nullable=False, default=lambda: str(uuid4()))
+    schema_version = Column(Integer, nullable=False, default=1, server_default="1")
+    actor_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    payload = Column(JSON, nullable=False)
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
+    status = Column(String(16), nullable=False, default="pending", server_default="pending")
+    available_at = Column(DateTime, server_default=func.now(), nullable=False)
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    lease_token = Column(String(36), nullable=True)
+    leased_until = Column(DateTime, nullable=True)
+    expires_at = Column(DateTime, nullable=True)
+    last_error = Column(String(64), nullable=True)
+
+
+################################################
+class Notification(Base):
+    __tablename__ = "notifications"
+    __table_args__ = (
+        UniqueConstraint("event_id", "user_id", name="uq_notifications_event_user"),
+        Index("ix_notifications_user_unread", "user_id", "read_at", "id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    event_id = Column(
+        Integer, ForeignKey("notification_events.id", ondelete="CASCADE"), nullable=False,
+    )
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
+    read_at = Column(DateTime, nullable=True)
+
+
+################################################
+class PushSubscription(Base):
+    __tablename__ = "push_subscriptions"
+    __table_args__ = (Index("ix_push_subscriptions_user_session", "user_id", "session_id"),)
+
+    id = Column(Integer, primary_key=True)
+    endpoint_hash = Column(String(64), nullable=False, unique=True)
+    endpoint = Column(Text, nullable=False)
+    p256dh = Column(String(128), nullable=False)
+    auth = Column(String(32), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    session_id = Column(Integer, ForeignKey("device_sessions.id", ondelete="CASCADE"), nullable=False)
+    generation = Column(String(36), nullable=False)
+    vapid_fingerprint = Column(String(64), nullable=False)
+    created_at = Column(DateTime, nullable=False)
+    updated_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+
+
+class PushDelivery(Base):
+    __tablename__ = "push_deliveries"
+    __table_args__ = (
+        UniqueConstraint("event_id", "subscription_id", name="uq_push_delivery_event_subscription"),
+        CheckConstraint(
+            "status IN ('pending', 'sending', 'accepted', 'cancelled', 'failed', 'uncertain')",
+            name="ck_push_delivery_status",
+        ),
+        CheckConstraint("attempts >= 0", name="ck_push_delivery_attempts"),
+        Index("ix_push_delivery_pending", "status", "available_at"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    event_id = Column(Integer, ForeignKey("notification_events.id", ondelete="CASCADE"), nullable=False)
+    subscription_id = Column(
+        Integer, ForeignKey("push_subscriptions.id", ondelete="CASCADE"), nullable=False,
+    )
+    generation = Column(String(36), nullable=False)
+    status = Column(String(16), nullable=False, default="pending", server_default="pending")
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    created_at = Column(DateTime, nullable=False)
+    available_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    lease_token = Column(String(36), nullable=True)
+    leased_until = Column(DateTime, nullable=True)
+    accepted_at = Column(DateTime, nullable=True)
+    last_error = Column(String(64), nullable=True)
+
+
+class NotificationPreference(Base, LoggingData):
+    __tablename__ = "notification_preferences"
+    __table_args__ = (
+        UniqueConstraint("user_id", "event_type", name="uq_notification_preferences_user_event"),
+        CheckConstraint(
+            "event_type IN ('item_quantity_changed', 'item_updated', 'inventory_updated', 'filter_trigger_matched')",
+            name="ck_notification_preferences_event_type",
+        ),
+        CheckConstraint(
+            "NOT push_enabled OR in_app_enabled",
+            name="ck_notification_preferences_push_requires_inbox",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    event_type = Column(String(32), nullable=False)
+    in_app_enabled = Column(Boolean, nullable=False, default=False, server_default="0")
+    push_enabled = Column(Boolean, nullable=False, default=False, server_default="0")
 
 ################################################
 class SecurityAudit(Base):
@@ -226,10 +341,13 @@ class ItemBarcode(Base, LoggingData):
     __tablename__ = "item_barcodes"
     __table_args__ = (
         UniqueConstraint("item_id", "code", name="uq_item_barcodes_item_code"),
+        UniqueConstraint("container_type", "code", name="uq_item_barcodes_type_code"),
+        CheckConstraint("container_type IN ('INVENTORY', 'CHECKLIST')", name="ck_item_barcodes_container_type"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     item_id = Column(Integer, ForeignKey("items.id", ondelete="CASCADE"), nullable=False, index=True)
+    container_type = Column(String(16), nullable=False)
     code = Column(String(255), nullable=False, index=True)
     format = Column(String(32), nullable=True)  # es. ean_13, qr_code, code_128
 
@@ -416,3 +534,66 @@ class FilterTemplate(Base, LoggingData):
     filter_type = Column(String(32), nullable=False)  # "numeric", "date", "text", "composite"
     criteria = Column(JSON, nullable=False)  # JSON: {"filter_type": ..., "criteria": [...], "match_mode": "all"|"any"}
     is_shared = Column(Boolean, nullable=False, default=False)
+
+
+class ScheduledTrigger(Base, LoggingData):
+    __tablename__ = "scheduled_triggers"
+    __table_args__ = (
+        CheckConstraint("notify_mode IN ('always', 'changed')", name="ck_scheduled_triggers_mode"),
+        CheckConstraint("revision >= 1", name="ck_scheduled_triggers_revision"),
+        CheckConstraint(
+            "(last_result_count IS NULL OR last_result_count >= 0) AND "
+            "(last_container_count IS NULL OR last_container_count >= 0)",
+            name="ck_scheduled_triggers_counts",
+        ),
+        UniqueConstraint("user_ins", "name", name="uq_scheduled_triggers_owner_name"),
+        Index("ix_scheduled_triggers_enabled", "enabled", "id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(128), nullable=False)
+    filter_id = Column(Integer, ForeignKey("filter_templates.id", ondelete="CASCADE"), nullable=False)
+    enabled = Column(Boolean, nullable=False, default=True, server_default="1")
+    time = Column(String(5), nullable=False)
+    timezone = Column(String(64), nullable=False)
+    weekdays = Column(JSON, nullable=False)
+    inventory_ids = Column(JSON, nullable=True)
+    notify_mode = Column(String(16), nullable=False)
+    revision = Column(Integer, nullable=False, default=1, server_default="1")
+    baseline = Column(JSON, nullable=True)
+    last_run_at = Column(DateTime, nullable=True)
+    last_result_count = Column(Integer, nullable=True)
+    last_container_count = Column(Integer, nullable=True)
+    last_error = Column(String(64), nullable=True)
+
+
+class TriggerSubscription(Base, LoggingData):
+    __tablename__ = "trigger_subscriptions"
+    __table_args__ = (UniqueConstraint("trigger_id", "user_id", name="uq_trigger_subscriptions_user"),)
+
+    id = Column(Integer, primary_key=True)
+    trigger_id = Column(Integer, ForeignKey("scheduled_triggers.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    enabled = Column(Boolean, nullable=False, default=False, server_default="0")
+
+
+class TriggerRun(Base):
+    __tablename__ = "trigger_runs"
+    __table_args__ = (
+        UniqueConstraint("trigger_id", "scheduled_at", name="uq_trigger_runs_instant"),
+        UniqueConstraint("trigger_id", "logical_date", name="uq_trigger_runs_day"),
+        CheckConstraint("status IN ('completed', 'failed')", name="ck_trigger_runs_status"),
+        CheckConstraint(
+            "(result_count IS NULL OR result_count >= 0) AND (container_count IS NULL OR container_count >= 0)",
+            name="ck_trigger_runs_counts",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    trigger_id = Column(Integer, ForeignKey("scheduled_triggers.id", ondelete="CASCADE"), nullable=False)
+    scheduled_at = Column(DateTime, nullable=False)
+    logical_date = Column(Date, nullable=False)
+    status = Column(String(16), nullable=False)
+    result_count = Column(Integer, nullable=True)
+    container_count = Column(Integer, nullable=True)
+    error = Column(String(64), nullable=True)

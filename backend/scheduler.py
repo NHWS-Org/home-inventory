@@ -7,10 +7,11 @@ from datetime import datetime, timezone, timedelta
 from crud import get_setting, set_setting
 import logging
 import traceback
-from models import ItemVersion, InventoryVersion, Item, Inventory, DeviceSession
+from models import ItemVersion, InventoryVersion, Item, Inventory, DeviceSession, ListAssignment
 from sqlalchemy import or_
 from sqlalchemy.exc import SQLAlchemyError
 from telemetry_service import send_telemetry, telemetry_enabled
+from quantity_changes import QUANTITY_MERGE_WINDOW_SECONDS
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +93,33 @@ def cleanup_old_device_sessions():
         db.close()
 
 
+def cleanup_completed_assignments():
+    """Rimuove i collegamenti di checklist completate dopo la finestra di annullamento."""
+    db = SessionLocal()
+    try:
+        cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+            seconds=QUANTITY_MERGE_WINDOW_SECONDS
+        )
+        deleted = (
+            db.query(ListAssignment)
+            .filter(
+                ListAssignment.list_item_id.in_(
+                    db.query(Item.id).filter(Item.quantity >= 1)
+                ),
+                ListAssignment.applied_at <= cutoff,
+            )
+            .delete(synchronize_session=False)
+        )
+        db.commit()
+        if deleted:
+            logger.info("Pulizia assegnazioni: %s collegamenti completati scaduti rimossi", deleted)
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Errore nella pulizia delle assegnazioni completate")
+    finally:
+        db.close()
+
+
 def scheduled_backup():
     logger.info("Backup automatico avviato...")
     db = SessionLocal()
@@ -153,6 +181,13 @@ def start_scheduler():
             trigger=IntervalTrigger(hours=24),
             next_run_time=datetime.now(timezone.utc) + timedelta(seconds=60),
             id="device_session_cleanup_job",
+            replace_existing=True,
+        )
+        scheduler.add_job(
+            cleanup_completed_assignments,
+            trigger=IntervalTrigger(seconds=15),
+            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=15),
+            id="completed_assignment_cleanup_job",
             replace_existing=True,
         )
         _schedule_telemetry()

@@ -239,6 +239,7 @@ export default function AuditLogPage() {
         <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
           <input
             type="number"
+            inputMode="numeric"
             min={1}
             value={retentionDays}
             onChange={(e) => setRetentionDays(e.target.value)}
