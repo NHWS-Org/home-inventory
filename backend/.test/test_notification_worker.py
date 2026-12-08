@@ -37,17 +37,17 @@ def test_healthcheck_requires_heartbeat_and_database(health):
 
 
 @pytest.mark.parametrize("heartbeat", [
-    {"pid": os.getpid(), "updated_at": time.monotonic() - worker.HEARTBEAT_MAX_AGE_SECONDS - 1},
-    {"pid": os.getpid(), "updated_at": time.monotonic() + 100},
-    {"pid": -1, "updated_at": time.monotonic()},
-    {"pid": "1", "updated_at": time.monotonic()},
-    {"pid": os.getpid(), "updated_at": "bad"},
-    [],
-    {},
+    lambda: {"pid": os.getpid(), "updated_at": time.monotonic() - worker.HEARTBEAT_MAX_AGE_SECONDS - 1},
+    lambda: {"pid": os.getpid(), "updated_at": time.monotonic() + 100},
+    lambda: {"pid": -1, "updated_at": time.monotonic()},
+    lambda: {"pid": "1", "updated_at": time.monotonic()},
+    lambda: {"pid": os.getpid(), "updated_at": "bad"},
+    lambda: [],
+    lambda: {},
 ])
 def test_healthcheck_rejects_stale_or_invalid_heartbeat(health, heartbeat):
     factory, path = health
-    path.write_text(json.dumps(heartbeat))
+    path.write_text(json.dumps(heartbeat()))
     assert not worker.check_health(factory, path)
 
 
