@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Home Inventory",
+    "slug": "home-inventory-mobile",
+    "scheme": "homeinventory",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "it.homeinventory.mobile"
+    },
+    "android": {
+      "package": "it.homeinventory.mobile",
+      "edgeToEdgeEnabled": true
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Home Inventory usa la fotocamera per leggere i codici a barre."
+        }
+      ],
+      "@react-native-community/datetimepicker"
+    ]
+  }
+}
