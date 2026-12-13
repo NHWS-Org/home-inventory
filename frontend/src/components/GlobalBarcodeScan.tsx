@@ -16,6 +16,7 @@ const BarcodeScanner = lazy(() => import('./BarcodeScanner'));
 import { useAuth } from '../useAuth';
 import { useKeyboardScanner } from '../useKeyboardScanner';
 import { useBottomSheetDrag } from './useBottomSheetDrag';
+import ItemSelectionList from './ItemSelectionList';
 
 export const ITEMS_CHANGED_EVENT = 'barcode-items-changed';
 
@@ -142,9 +143,7 @@ export default function GlobalBarcodeScan() {
   const candidates = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return targetItems
-      .filter((i) => !needle || i.name.toLowerCase().includes(needle) || (i.description ?? '').toLowerCase().includes(needle))
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .slice(0, 50);
+      .filter((i) => !needle || i.name.toLowerCase().includes(needle) || (i.description ?? '').toLowerCase().includes(needle));
   }, [targetItems, search]);
 
   const closeAll = () => {
@@ -456,21 +455,18 @@ export default function GlobalBarcodeScan() {
                           value={search}
                           onChange={(e) => setSearch(e.target.value)}
                         />
-                        <ul className="mb-3 max-h-56 overflow-y-auto rounded-xl border border-gray-200 dark:border-gray-700">
-                          {candidates.length === 0 && <li className="p-3 text-sm text-gray-500">Nessun prodotto trovato.</li>}
-                          {candidates.map((item) => (
-                            <li key={item.id}>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedItemId(item.id)}
-                                className={`min-h-12 w-full px-3 text-left ${selectedItemId === item.id ? 'bg-blue-600 text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-800'}`}
-                              >
-                                {item.name}
-                                {(item.barcodes?.length ?? 0) > 0 && <span className="ml-2 text-xs opacity-70">🏷️ {item.barcodes?.length}</span>}
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
+                        <ItemSelectionList
+                          items={candidates.map((item) => ({
+                            id: item.id, name: item.name, quantity: item.quantity,
+                            displayQuantity: target?.kind === 'inventories' ? item.quantity : undefined,
+                            barcodeCount: item.barcodes?.length,
+                          }))}
+                          selectedId={selectedItemId}
+                          inventoryStock={target?.kind === 'inventories'}
+                          limit={50}
+                          emptyMessage="Nessun prodotto trovato."
+                          onSelect={setSelectedItemId}
+                        />
                         {selectedItemId !== null && <p className="mb-3 text-sm text-gray-600 dark:text-gray-300" aria-live="polite">Prodotto selezionato: {targetItems.find((item) => item.id === selectedItemId)?.name}</p>}
                         {error && <p className="mb-3 text-sm text-red-600" role="alert">{error}</p>}
                         <div className="grid grid-cols-2 gap-2 pt-1">

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Dialog } from '@headlessui/react';
 import { useBottomSheetDrag } from './useBottomSheetDrag';
+import ItemSelectionList from './ItemSelectionList';
 import {
   createAssignment, createItem, deleteAssignment, deleteItem, getAssignmentsBySource,
   getChecklists, getInventories, getInventoryItems, updateAssignment,
@@ -203,26 +204,19 @@ export function InventoryPickerDialog({ onClose, onPick }: {
         <option value="">Tutti gli inventari</option>
         {inventories.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
       </select>
-      <ul className="max-h-[45vh] overflow-y-auto divide-y dark:divide-gray-700">
-        {visible.map(({ item, inventoryName }) => (
-          <li key={item.id}>
-            <button type="button" onClick={() => { setPicked(item); setPickedInventoryName(inventoryName); setQty(1); }}
-              className="w-full flex justify-between items-center gap-2 py-3 text-left">
-              <span className="min-w-0">
-                <span className="block truncate">{item.name}</span>
-                <span className="block truncate text-xs text-gray-500 dark:text-gray-400">{inventoryName}</span>
-              </span>
-              <span className="whitespace-nowrap text-sm text-gray-600 dark:text-gray-300">{item.net_qty ?? item.quantity}</span>
-            </button>
-          </li>
-        ))}
-        {!loading && visible.length === 0 && (
-          <li className="py-3 text-sm text-gray-500 dark:text-gray-400">
-            {inventories.length === 0 ? 'Nessun inventario disponibile' : 'Nessun item trovato'}
-          </li>
-        )}
-        {loading && <li className="py-3 text-sm text-gray-500 dark:text-gray-400">Caricamento inventari e item…</li>}
-      </ul>
+      <ItemSelectionList
+        items={visible.map(({ item, inventoryName }) => ({
+          id: item.id, name: item.name, quantity: item.quantity, detail: inventoryName,
+          displayQuantity: item.net_qty ?? item.quantity, barcodeCount: item.barcodes?.length,
+        }))}
+        inventoryStock
+        loading={loading}
+        emptyMessage={inventories.length === 0 ? 'Nessun inventario disponibile' : 'Nessun item trovato'}
+        onSelect={(id) => {
+          const entry = visible.find(({ item }) => item.id === id);
+          if (entry) { setPicked(entry.item); setPickedInventoryName(entry.inventoryName); setQty(1); }
+        }}
+      />
       {error && <p className="text-sm text-red-600">{error}</p>}
       <Actions onClose={onClose} />
     </Shell>

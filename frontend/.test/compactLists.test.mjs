@@ -37,6 +37,7 @@ const { default: GenericListPage } = await server.ssrLoadModule('/src/pages/Gene
 const { default: GenericDetailPage, SwipeableItemRow } = await server.ssrLoadModule('/src/pages/GenericDetailPage.tsx');
 const { default: MobileItemFilters } = await server.ssrLoadModule('/src/components/MobileItemFilters.tsx');
 const { default: GlobalBarcodeScan } = await server.ssrLoadModule('/src/components/GlobalBarcodeScan.tsx');
+const { InventoryPickerDialog } = await server.ssrLoadModule('/src/components/AssignmentDialogs.tsx');
 const { AuthContext } = await server.ssrLoadModule('/src/auth-context.tsx');
 const { api } = await server.ssrLoadModule('/src/api.ts');
 const root = createRoot(document.getElementById('root'));
@@ -68,7 +69,10 @@ test('an unknown barcode can be linked to an existing item', async () => {
           ? { code: '123456', product: null, matches: [] }
           : config.url === '/inventory/' ? [{ id: 1, name: 'Inventario' }]
           : config.url === '/checklist/' ? [{ id: 2, name: 'Lista' }]
-          : config.url === targetUrl ? [{ id: 20, name: targetName, inventory_id: type === 'INVENTORY' ? 2 : 1, quantity: 0 }]
+          : config.url === targetUrl ? [
+            { id: 20, name: targetName, inventory_id: type === 'INVENTORY' ? 2 : 1, quantity: 0 },
+            { id: 21, name: 'Zucchero', inventory_id: type === 'INVENTORY' ? 2 : 1, quantity: 2 },
+          ]
           : { id: 99, code: '123456' };
         return { config, data, status: 200, statusText: 'OK', headers: {} };
       };
@@ -85,9 +89,14 @@ test('an unknown barcode can be linked to an existing item', async () => {
       assert.ok(open);
       await act(async () => open.click());
       assert.equal(document.querySelector('#barcode-target').value, type === 'INVENTORY' ? 'checklists:2' : 'inventories:1');
-      const item = [...document.querySelectorAll('button')].find(button => button.textContent === targetName);
+      const candidates = [...document.querySelector('input[aria-label="Cerca prodotto da collegare"]').nextElementSibling.querySelectorAll('button')];
+      assert.deepEqual(candidates.map(button => button.firstElementChild.textContent), type === 'CHECKLIST'
+        ? ['Zucchero', targetName] : [targetName, 'Zucchero']);
+      const item = candidates.find(button => button.firstElementChild.textContent === targetName);
       assert.ok(item);
+      assert.equal(item.classList.contains('text-gray-400'), type === 'CHECKLIST');
       await act(async () => item.click());
+      assert.equal(item.getAttribute('aria-pressed'), 'true');
       await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'Associa').click());
       assert.ok(requests.some(request => request.url === '/item/20/barcodes' && JSON.parse(request.data).code === '123456'));
       const dialog = document.querySelector('[role="dialog"]');
@@ -101,6 +110,52 @@ test('an unknown barcode can be linked to an existing item', async () => {
       await act(async () => [...currentControls.querySelectorAll('button')].find(button => button.textContent === actionLabel).click());
       assert.ok(requests.some(request => request.url === '/item/20' && JSON.parse(request.data).quantity === 1));
     }
+  } finally {
+    api.defaults.adapter = adapter;
+  }
+});
+
+test('inventory picker sorts zero stock last and preserves filtering and assignment availability', async () => {
+  const adapter = api.defaults.adapter;
+  const picks = [];
+  try {
+    api.defaults.adapter = async config => ({
+      config, status: 200, statusText: 'OK', headers: {},
+      data: config.url === '/inventory/'
+        ? [{ id: 1, name: 'Dispensa' }, { id: 2, name: 'Cantina' }]
+        : config.url === '/inventory/item/1/'
+          ? [{ id: 11, name: 'Acqua', quantity: 0, net_qty: 0, barcodes: [{ code: '12345' }] },
+            { id: 12, name: 'Pasta', quantity: 3, net_qty: 0 }]
+          : [{ id: 13, name: 'Zucchero', quantity: 2, net_qty: 2 }],
+    });
+    await act(async () => root.render(createElement(InventoryPickerDialog, {
+      onClose() {}, onPick: async (item, qty) => { picks.push([item.id, qty]); },
+    })));
+    const list = document.querySelector('[role="dialog"] ul');
+    let rows = [...list.querySelectorAll('button')];
+    assert.deepEqual(rows.map(row => row.firstElementChild.firstElementChild.textContent), ['Pasta', 'Zucchero', 'Acqua🏷️ 1']);
+    assert.ok(rows[2].classList.contains('text-gray-400'));
+    assert.ok(!rows[0].classList.contains('text-gray-400'));
+    await act(async () => rows[2].click());
+    assert.ok(document.querySelector('[role="dialog"]').textContent.includes('Disponibile dopo le altre assegnazioni: 0'));
+    assert.equal([...document.querySelectorAll('button')].find(button => button.textContent === 'Conferma').disabled, true);
+    await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'Indietro').click());
+    const search = document.querySelector('input[placeholder^="Cerca item"]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(search, '12345');
+      search.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    rows = [...document.querySelectorAll('[role="dialog"] ul button')];
+    assert.equal(rows.length, 1);
+    assert.match(rows[0].textContent, /Acqua/);
+    assert.deepEqual(picks, []);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(search, 'Zucchero');
+      search.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    await act(async () => document.querySelector('[role="dialog"] ul button').click());
+    await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'Conferma').click());
+    assert.deepEqual(picks, [[13, 1]]);
   } finally {
     api.defaults.adapter = adapter;
   }
