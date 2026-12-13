@@ -70,6 +70,24 @@ test('desktop sidebar keeps a compact account control above the independently sc
   assert.match(account.textContent, /Modifica profilo.*Esci/s);
 });
 
+test('desktop theme control shares the footer and cycles through all modes', async () => {
+  localStorage.removeItem('theme-mode');
+  await render({ id: 4, username: 'desktop', role: { name: 'viewer' } });
+  const sidebar = document.querySelector('aside[aria-label="Navigazione desktop"]');
+  const button = sidebar.querySelector('button[aria-label^="Tema "]');
+  assert.ok(button.classList.contains('size-9'));
+  assert.match(button.parentElement.textContent, /API v.*Frontend v/s);
+  assert.equal(button.getAttribute('aria-label'), 'Tema Sistema. Passa a Chiaro');
+  await act(async () => button.click());
+  assert.equal(button.getAttribute('aria-label'), 'Tema Chiaro. Passa a Scuro');
+  await act(async () => button.click());
+  assert.equal(button.getAttribute('aria-label'), 'Tema Scuro. Passa a Sistema');
+  assert.ok(document.documentElement.classList.contains('dark'));
+  await act(async () => button.click());
+  assert.equal(button.getAttribute('aria-label'), 'Tema Sistema. Passa a Chiaro');
+  assert.equal(localStorage.getItem('theme-mode'), 'system');
+});
+
 test('viewer account sheet hides organization tools', async () => {
   await render({ id: 2, username: 'viewer', role: { name: 'viewer' } });
   assert.deepEqual(navLabels().filter(label => !label.endsWith('Notifiche')), ['Home', 'Inventari', 'Liste', 'VAccount']);
@@ -78,6 +96,27 @@ test('viewer account sheet hides organization tools', async () => {
   assert.match(sheetText(), /Gestione profilo/);
   assert.match(sheetText(), /About/);
   assert.doesNotMatch(sheetText(), /Gestione filtri|Gestione trigger|Impostazioni/);
+});
+
+test('mobile account sheet cycles themes using one compact control', async () => {
+  localStorage.removeItem('theme-mode');
+  await render({ id: 5, username: 'mobile', role: { name: 'viewer' } });
+  await openAccount();
+  const dialog = document.querySelector('[role="dialog"]');
+  const buttons = dialog.querySelectorAll('button[aria-label^="Tema "]');
+  assert.equal(buttons.length, 1);
+  const button = buttons[0];
+  assert.equal(button.textContent.trim(), 'Tema: Sistema');
+  assert.equal(button.getAttribute('aria-label'), 'Tema Sistema. Passa a Chiaro');
+  await act(async () => button.click());
+  assert.equal(button.textContent.trim(), 'Tema: Chiaro');
+  await act(async () => button.click());
+  assert.equal(button.textContent.trim(), 'Tema: Scuro');
+  assert.ok(document.documentElement.classList.contains('dark'));
+  await act(async () => button.click());
+  assert.equal(button.textContent.trim(), 'Tema: Sistema');
+  assert.equal(localStorage.getItem('theme-mode'), 'system');
+  assert.ok(document.querySelector('[role="dialog"]'));
 });
 
 test('admin account sheet groups organization and system entries', async () => {

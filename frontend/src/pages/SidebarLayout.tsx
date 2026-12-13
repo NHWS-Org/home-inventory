@@ -230,26 +230,27 @@ export default function SidebarLayout({ children }: SidebarLayoutProps) {
           </NavLink>
         </nav>
 
-        <div className="mt-6 border-t border-gray-600 pt-4">
-          <button
-            type="button"
-            onClick={() => setThemeMode(themeModes[(themeModes.indexOf(themeMode) + 1) % themeModes.length])}
-            aria-label={`Tema ${themeLabels[themeMode]}. Passa a ${nextTheme}`}
-            title={`Tema: ${themeLabels[themeMode]} · clicca per ${nextTheme.toLowerCase()}`}
-            className="flex w-full items-center justify-center rounded-lg px-4 py-3 text-gray-300 transition-colors hover:bg-gray-700 hover:text-white"
-          >
-            <ThemeIcon className="text-xl" aria-hidden="true" />
-          </button>
-        </div>
-
         {/* Footer */}
-        <div className="mt-auto pt-6 text-xs text-gray-400">
+        <div className="mt-auto pt-2 text-xs text-gray-400">
           <hr className="mb-2 border-gray-600" />
-          <p>API v{apiVersion ?? '...'}</p>
-          <p>Frontend v{frontendVersion}</p>
-          <p className="mt-1">
-            © 2025-{new Date().getFullYear()} <a href="https://github.com/napalmz" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">napalmz</a>
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p>API v{apiVersion ?? '...'}</p>
+              <p>Frontend v{frontendVersion}</p>
+              <p className="mt-1">
+                © 2025-{new Date().getFullYear()} <a href="https://github.com/napalmz" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">napalmz</a>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setThemeMode(themeModes[(themeModes.indexOf(themeMode) + 1) % themeModes.length])}
+              aria-label={`Tema ${themeLabels[themeMode]}. Passa a ${nextTheme}`}
+              title={`Tema: ${themeLabels[themeMode]} · clicca per ${nextTheme.toLowerCase()}`}
+              className="flex size-9 shrink-0 items-center justify-center rounded-lg text-gray-300 transition-colors hover:bg-gray-700 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+            >
+              <ThemeIcon className="text-lg" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
       </aside>
@@ -344,20 +345,14 @@ export default function SidebarLayout({ children }: SidebarLayoutProps) {
               <div className="grid gap-1">
                 {user?.role?.name === 'admin' && <Link to="/settings" onClick={closeAccount} className={sheetLinkClass('/settings')}><FiSettings aria-hidden="true" /> Impostazioni</Link>}
                 <Link to="/about" onClick={closeAccount} className={sheetLinkClass('/about')}><FiInfo aria-hidden="true" /> About</Link>
-              </div>
-            </section>
-
-            <section aria-labelledby="account-sheet-theme" className="mb-4">
-              <h3 id="account-sheet-theme" className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Tema</h3>
-              <div className="grid grid-cols-3 gap-2">
-                {themeModes.map((mode) => {
-                  const Icon = themeIcons[mode];
-                  return (
-                    <button key={mode} type="button" aria-pressed={themeMode === mode} onClick={() => setThemeMode(mode)} className={`flex min-h-12 items-center justify-center gap-2 rounded-xl border px-2 text-sm font-medium ${themeMode === mode ? 'border-blue-600 bg-blue-50 text-blue-800 dark:bg-blue-950/50 dark:text-blue-200' : 'border-gray-200 text-gray-700 dark:border-gray-700 dark:text-gray-200'}`}>
-                      <Icon aria-hidden="true" /> {themeLabels[mode]}
-                    </button>
-                  );
-                })}
+                <button
+                  type="button"
+                  onClick={() => setThemeMode(themeModes[(themeModes.indexOf(themeMode) + 1) % themeModes.length])}
+                  aria-label={`Tema ${themeLabels[themeMode]}. Passa a ${nextTheme}`}
+                  className="flex min-h-12 items-center gap-3 rounded-xl px-4 text-left font-medium text-gray-800 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-gray-100 dark:hover:bg-gray-800"
+                >
+                  <ThemeIcon aria-hidden="true" /> Tema: {themeLabels[themeMode]}
+                </button>
               </div>
             </section>
 
