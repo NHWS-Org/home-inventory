@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { useConfirmation } from "../components/useConfirmation";
 import { FiArrowRight, FiBell, FiBox, FiCheck, FiCheckSquare, FiLayers, FiMoreHorizontal, FiRefreshCw, FiSettings, FiTrash2, FiX } from "react-icons/fi";
 import {
   changeNotifications, deleteNotification, getInbox, getUnreadCount, markNotificationRead, notificationAction, notificationDate,
@@ -156,6 +157,7 @@ function NotificationRow({ row, compact, busy, selecting, checked, onToggle, onL
 }
 
 export default function NotificationsPage() {
+  const { confirm, dialog } = useConfirmation();
   const [rows, setRows] = useState<InboxNotification[]>([]);
   const [offset, setOffset] = useState(0);
   const [more, setMore] = useState(false);
@@ -242,12 +244,13 @@ export default function NotificationsPage() {
     const all = target === "all" || (target === undefined && allSelected);
     const ids = Array.isArray(target) ? target : typeof target === "number" ? [target] : [...selected];
     const scope = unreadOnly && target === undefined ? " da leggere" : "";
-    if (action === "delete" && !window.confirm(
-      all ? `Eliminare definitivamente tutte le tue notifiche${scope}, anche quelle non caricate?`
+    if (action === "delete" && await confirm({
+      title: "Elimina notifiche",
+      message: all ? `Eliminare definitivamente tutte le tue notifiche${scope}, anche quelle non caricate?`
         : typeof target === "number" ? "Eliminare definitivamente questa notifica?"
           : label ? `Eliminare definitivamente le ${ids.length} notifiche di ${label}?`
             : `Eliminare definitivamente le ${ids.length} notifiche selezionate?`,
-    )) return;
+    }) !== true) return;
     setBusy(true);
     setError("");
     setMessage("");
@@ -415,6 +418,7 @@ export default function NotificationsPage() {
         </ul>
       )}
       {more && <div className="px-3 pt-3"><button type="button" disabled={busy} onClick={() => void load(offset)} className="min-h-11 w-full rounded-lg border border-gray-200 px-3 md:w-auto dark:border-gray-700">Carica altre</button></div>}
+      {dialog}
     </section>
   );
 }

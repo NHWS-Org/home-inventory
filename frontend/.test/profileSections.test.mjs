@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { act, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { createServer } from 'vite';
 
 const server = await createServer({
@@ -15,11 +15,19 @@ after(() => server.close());
 const { default: ProfilePage, PushStatusBadge, DeviceCountBadge } = await server.ssrLoadModule('/src/pages/ProfilePage.tsx');
 const { AuthContext } = await server.ssrLoadModule('/src/auth-context-instance.ts');
 const { default: PushNotificationsPanel } = await server.ssrLoadModule('/src/components/PushNotificationsPanel.tsx');
+function NavigationProbe() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return createElement('div', null,
+    createElement('output', { id: 'location' }, location.pathname + location.search + location.hash),
+    createElement('button', { type: 'button', onClick: () => navigate(-1) }, 'Indietro cronologia'),
+    createElement('button', { type: 'button', onClick: () => navigate(1) }, 'Avanti cronologia'));
+}
 
-function renderProfile(role) {
+function renderProfile(role, path = '/profile') {
   return renderToStaticMarkup(createElement(
     MemoryRouter,
-    null,
+    { initialEntries: [path] },
     createElement(
       AuthContext.Provider,
       { value: { user: { username: 'test', role: { name: role } }, isLoading: false } },
@@ -50,6 +58,14 @@ test('viewer profile keeps its notification explanation without push controls', 
   assert.equal((html.match(/<details class=/g) ?? []).length, 4);
   assert.match(html, /Gli utenti con sola lettura non le ricevono/);
   assert.doesNotMatch(html, /Attivazione notifiche push/);
+});
+
+test('invalid and unavailable profile sections do not open hidden panels', () => {
+  for (const path of ['/profile?tab=unknown', '/profile?tab=push']) {
+    const html = renderProfile('viewer', path);
+    assert.doesNotMatch(html, /<details[^>]*\sopen(?:[=>\s])/);
+    assert.doesNotMatch(html, /Attivazione notifiche push/);
+  }
 });
 
 test('push badge distinguishes active, inactive, checking and error without relying on color', () => {
@@ -131,10 +147,12 @@ test('desktop tabs support keyboard navigation and preserve mobile accordions wi
     return { config, data, status: 200, statusText: 'OK', headers: {} };
   };
   const root = createRoot(document.getElementById('root'));
-  const render = role => root.render(createElement(MemoryRouter, null,
+  const render = role => root.render(createElement(MemoryRouter, {
+    initialEntries: [{ pathname: '/profile', search: '?source=test', hash: '#section', state: { from: '/inventories' } }],
+  },
     createElement(AuthContext.Provider, {
       value: { user: { username: 'test', role: { name: role } }, isLoading: false },
-    }, createElement(ProfilePage)),
+    }, createElement(ProfilePage), createElement(NavigationProbe)),
   ));
   const resize = async desktop => {
     await act(async () => {
@@ -152,6 +170,19 @@ test('desktop tabs support keyboard navigation and preserve mobile accordions wi
       await new Promise(resolve => setTimeout(resolve, 0));
     });
     assert.equal(personal.open, true);
+    assert.equal(document.querySelector('#location').textContent, '/profile?source=test&tab=personal#section');
+    assert.equal(document.querySelector('a').getAttribute('href'), '/inventories');
+    const historyButton = text => [...document.querySelectorAll('button')].find(button => button.textContent === text);
+    await act(async () => historyButton('Indietro cronologia').click());
+    assert.equal(personal.open, false);
+    await act(async () => historyButton('Avanti cronologia').click());
+    assert.equal(personal.open, true);
+    await act(async () => document.querySelector('[aria-label="Modifica email"]').click());
+    const email = document.querySelector('#profile-email');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(email, 'test@example.com');
+      email.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    });
 
     await resize(true);
     assert.equal(document.querySelectorAll('[role="tab"]').length, 5);
@@ -160,7 +191,11 @@ test('desktop tabs support keyboard navigation and preserve mobile accordions wi
     assert.ok([...document.querySelectorAll('summary')].every(summary => summary.hidden));
     await act(async () => document.querySelector('#profile-tab-password').click());
     assert.equal(document.querySelector('#profile-panel-password').hidden, false);
+    assert.equal(document.querySelector('#location').textContent, '/profile?source=test&tab=password#section');
     assert.equal(document.querySelector('input[type="password"]'), password);
+    await act(async () => document.querySelector('[aria-label="Mostra nuova password"]').click());
+    assert.equal(document.querySelector('#profile-password').type, 'text');
+    await act(async () => document.querySelector('[aria-label="Nascondi nuova password"]').click());
     await act(async () => document.querySelector('#profile-tab-password').dispatchEvent(
       new dom.window.KeyboardEvent('keydown', { key: 'End', bubbles: true }),
     ));
@@ -173,6 +208,7 @@ test('desktop tabs support keyboard navigation and preserve mobile accordions wi
       ));
       assert.equal(document.activeElement.id, `profile-tab-${expected}`);
     }
+    assert.equal(document.querySelector('#profile-email').value, 'test@example.com');
 
     await resize(false);
     assert.equal(document.querySelector('[role="tablist"]'), null);
@@ -187,6 +223,18 @@ test('desktop tabs support keyboard navigation and preserve mobile accordions wi
     assert.equal(document.querySelector('#profile-tab-push'), null);
     await act(async () => document.querySelector('#profile-tab-notifications').click());
     assert.match(document.querySelector('#profile-panel-notifications').textContent, /Gli utenti con sola lettura non le ricevono/);
+
+    await act(async () => root.render(createElement(MemoryRouter, { key: 'deep-link', initialEntries: ['/profile?tab=devices'] },
+      createElement(AuthContext.Provider, { value: { user: { username: 'test', role: { name: 'admin' } } } },
+        createElement(ProfilePage), createElement(NavigationProbe)))));
+    assert.equal(document.querySelector('#profile-tab-devices').getAttribute('aria-selected'), 'true');
+    await resize(false);
+    assert.equal(document.querySelector('#profile-panel-devices details').open, true);
+    await act(async () => document.querySelector('#profile-panel-devices summary').click());
+    assert.equal(document.querySelector('#profile-panel-devices details').open, false);
+    assert.equal(document.querySelector('#location').textContent, '/profile');
+    await act(async () => historyButton('Indietro cronologia').click());
+    assert.equal(document.querySelector('#profile-panel-devices details').open, true);
   } finally {
     await act(async () => root.unmount());
     api.defaults.adapter = adapter;

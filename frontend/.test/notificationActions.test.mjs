@@ -8,7 +8,10 @@ const dom = new JSDOM('<div id="root"></div>', { url: 'https://inventory.example
 const originals = new Map();
 for (const [key, value] of Object.entries({
   window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
-  Event: dom.window.Event,
+  Event: dom.window.Event, HTMLElement: dom.window.HTMLElement, Element: dom.window.Element,
+  Node: dom.window.Node, MutationObserver: dom.window.MutationObserver,
+  requestAnimationFrame: callback => setTimeout(callback, 0), cancelAnimationFrame: clearTimeout,
+  getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
   localStorage: dom.window.localStorage, IS_REACT_ACT_ENVIRONMENT: true,
 })) {
   originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
@@ -41,8 +44,6 @@ test('notification inbox filters unread, groups by container and handles selecti
   }));
   const requests = [];
   let failMutation = false;
-  let confirmed = true;
-  dom.window.confirm = () => confirmed;
   api.defaults.adapter = async config => {
     const data = config.data ? JSON.parse(config.data) : undefined;
     requests.push({ method: config.method, url: config.url, data, params: config.params });
@@ -106,17 +107,18 @@ test('notification inbox filters unread, groups by container and handles selecti
   await click(checkboxes()[0]);
   failMutation = true;
   await click(button('Elimina selezionate'));
+  await click(document.querySelector('[role="dialog"] button:last-child'));
   assert.match(document.querySelector('[role="alert"]').textContent, /Operazione non completata/);
   assert.equal(checkboxes().filter(node => node.checked).length, 1);
   assert.equal(rows.length, 55);
   failMutation = false;
-  confirmed = false;
   const before = requests.length;
   await click(button('Elimina selezionate'));
+  await click([...document.querySelector('[role="dialog"]').querySelectorAll('button')].find(node => node.textContent === 'Annulla'));
   assert.equal(requests.length, before);
-  confirmed = true;
   await click(button('Annulla selezione'));
   await click(document.querySelector('button[aria-label="Elimina notifica"]'));
+  await click([...document.querySelector('[role="dialog"]').querySelectorAll('button')].find(node => node.textContent === 'Elimina'));
   assert.equal(rows.length, 54);
   assert.ok(!rows.some(row => row.id === 1));
 
@@ -134,6 +136,8 @@ test('notification inbox filters unread, groups by container and handles selecti
   await click(byLabel('Seleziona visibili'));
   await click(button('Seleziona tutte (anche non caricate)'));
   await click(button('Elimina selezionate'));
+  assert.match(document.querySelector('[role="dialog"]').textContent, /anche quelle non caricate/);
+  await click([...document.querySelector('[role="dialog"]').querySelectorAll('button')].find(node => node.textContent === 'Elimina'));
   assert.deepEqual(requests.filter(r => r.method === 'post').at(-1).data, { action: 'delete', all: true });
   assert.equal(rows.length, 0);
   assert.equal(checkboxes().length, 0);

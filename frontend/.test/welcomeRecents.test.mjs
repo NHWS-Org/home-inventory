@@ -14,11 +14,15 @@ for (const [key, value] of Object.entries({
   Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 }
 const { createRoot } = await import('react-dom/client');
+const { MemoryRouter, useLocation } = await import('react-router-dom');
 const server = await createServer({ appType: 'custom', configFile: false, logLevel: 'error', server: { middlewareMode: true, ws: false } });
 const { default: WelcomePage } = await server.ssrLoadModule('/src/pages/WelcomePage.tsx');
 const { AuthContext } = await server.ssrLoadModule('/src/auth-context-instance.ts');
 const { api } = await server.ssrLoadModule('/src/api.ts');
 const root = createRoot(document.getElementById('root'));
+function Location() {
+  return createElement('output', null, useLocation().pathname);
+}
 after(async () => {
   await act(async () => root.unmount());
   await server.close();
@@ -38,16 +42,21 @@ test('moderator loads recents with configured limit, reports errors and retries'
     let data;
     if (config.url === '/') data = { title: 'Home', message: 'Benvenuto', stats: {} };
     else if (config.url === '/system/recent-items-limit') data = { limit: 7 };
-    else if (config.url === '/recents') data = [{ id: 1, type: 'INVENTORY', name: 'Dispensa', data_mod: '2026-01-01', username_mod: 'editor' }];
+    else if (config.url === '/recents') data = [
+      { id: 1, type: 'INVENTORY', name: 'Dispensa', data_mod: '2026-01-01', username_mod: 'editor' },
+      { id: 2, type: 'CHECKLIST', name: 'Spesa', data_mod: '2026-01-02', username_mod: null },
+    ];
     else throw new Error(`Unexpected request: ${config.url}`);
     return { config, data, status: 200, statusText: 'OK', headers: {} };
   };
   const render = user => root.render(createElement(AuthContext.Provider, {
     value: { user, isLoading: false, setUser: () => {}, logout: async () => {} },
-  }, createElement(WelcomePage)));
+  }, createElement(MemoryRouter, null, createElement(WelcomePage), createElement(Location))));
   const user = { id: 1, username: 'moderator', role: { name: 'moderator' } };
   await act(async () => render(user));
   assert.match(document.body.textContent, /Dispensa/);
+  assert.equal(document.querySelector('a[href="/inventories/1"]').textContent.includes('editor'), true);
+  assert.ok(document.querySelector('a[href="/checklists/2"]'));
   assert.deepEqual(requests.find(request => request.url === '/recents').params, { limit: 7 });
   assert.ok(!requests.some(request => request.url.startsWith('/settings')));
 
@@ -61,6 +70,8 @@ test('moderator loads recents with configured limit, reports errors and retries'
   failure = '';
   await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'Riprova').click());
   assert.match(document.body.textContent, /Dispensa/);
+  await act(async () => document.querySelector('a[href="/checklists/2"]').click());
+  assert.equal(document.querySelector('output').textContent, '/checklists/2');
   await act(async () => render(null));
   assert.doesNotMatch(document.body.textContent, /Dispensa/);
 });

@@ -1,6 +1,4 @@
 import { useState, useEffect, useContext, useMemo, ReactNode, useCallback } from 'react';
-import { Dialog } from '@headlessui/react';
-import { useBottomSheetDrag } from './useBottomSheetDrag';
 import { ItemVersion, InventoryVersion } from '../types';
 import {
   getItemHistory,
@@ -18,6 +16,10 @@ import {
 } from '../api';
 import { AuthContext } from '../auth-context-instance';
 import { parseDiffEntries } from '../utils/auditDiff';
+import ConfirmDialog from './ConfirmDialog';
+import AppDialog from './AppDialog';
+import { adminButton } from './adminStyles';
+import { formatDateTime } from '../utils/dateTime';
 
 interface HistoryModalProps {
   isOpen: boolean;
@@ -56,7 +58,12 @@ export function HistoryModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedVersionNums, setSelectedVersionNums] = useState<number[]>([]);
-  const sheetDrag = useBottomSheetDrag(onClose);
+  const [confirmation, setConfirmation] = useState<
+    | { action: 'rollback'; version: number }
+    | { action: 'delete'; version: number }
+    | { action: 'deleteSelected'; versions: number[] }
+    | null
+  >(null);
 
   const describeVersion = (version: ItemVersion | InventoryVersion): { label: string; content: ReactNode }[] => {
     if (version.operation === 'CREATE') {
@@ -109,13 +116,14 @@ export function HistoryModal({
   }, [entityId, entityType]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setConfirmation(null);
+      return;
+    }
     fetchHistory();
   }, [isOpen, fetchHistory]);
 
   const handleRollback = async (versionNum: number) => {
-    if (!window.confirm(`Vuoi ripristinare la versione ${versionNum}?`)) return;
-    
     try {
       if (entityType === 'item') {
         await rollbackItem(entityId, versionNum);
@@ -142,7 +150,6 @@ export function HistoryModal({
   };
 
   const handleDeleteSingle = async (versionNum: number) => {
-    if (!window.confirm(`Vuoi eliminare la versione v${versionNum}?`)) return;
     try {
       if (entityType === 'item') {
         await deleteItemHistoryVersion(entityId, versionNum);
@@ -159,17 +166,14 @@ export function HistoryModal({
     }
   };
 
-  const handleDeleteSelected = async () => {
-    if (selectedVersionNums.length === 0) return;
-    if (!window.confirm(`Vuoi eliminare ${selectedVersionNums.length} versioni selezionate?`)) return;
-
+  const handleDeleteSelected = async (versionNums: number[]) => {
     try {
       if (entityType === 'item') {
-        await deleteItemHistoryVersions(entityId, selectedVersionNums);
+        await deleteItemHistoryVersions(entityId, versionNums);
       } else if (entityType === 'inventory') {
-        await deleteInventoryHistoryVersions(entityId, selectedVersionNums);
+        await deleteInventoryHistoryVersions(entityId, versionNums);
       } else {
-        await deleteChecklistHistoryVersions(entityId, selectedVersionNums);
+        await deleteChecklistHistoryVersions(entityId, versionNums);
       }
       await fetchHistory();
       if (onRollback) onRollback();
@@ -189,26 +193,12 @@ export function HistoryModal({
   };
 
   return (
-    <Dialog open={isOpen} onClose={onClose} className="relative z-50">
-      <div className="fixed inset-0 bg-black/40" aria-hidden="true" />
-      <div className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4">
-        <Dialog.Panel
-          style={{ transform: `translateY(${sheetDrag.offset}px)`, transition: sheetDrag.isDragging ? 'none' : 'transform 220ms ease-out' }}
-          className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white pb-[calc(env(safe-area-inset-bottom)+0.75rem)] shadow-2xl dark:bg-gray-900 sm:rounded-2xl sm:pb-0"
-        >
-          <div className="shrink-0 border-b border-gray-200 px-4 pb-3 pt-2 dark:border-gray-700 sm:p-6 sm:pb-4">
-            <button type="button" aria-label="Chiudi o trascina verso il basso" {...sheetDrag.gripProps} className="mx-auto mb-2 flex h-8 w-16 touch-none items-center justify-center sm:hidden">
-              <span className="h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" />
-            </button>
-            <div className="flex items-center justify-between gap-3">
-              <Dialog.Title className="min-w-0 text-lg font-bold dark:text-white sm:text-xl">
-                Cronologia: {entityName}
-              </Dialog.Title>
-              <button type="button" onClick={onClose} aria-label="Chiudi cronologia" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-2xl text-gray-500 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800">×</button>
-            </div>
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+    <AppDialog open={isOpen} onClose={onClose} title={`Cronologia: ${entityName}`} size="2xl" scrollable closeLabel="Chiudi cronologia"
+      footer={<button
+        onClick={onClose}
+        className={`${adminButton.secondary} w-full`}
+      >Chiudi</button>}
+    >
             {loading && <div className="text-center text-gray-500">Caricamento...</div>}
             {error && <div className="text-center text-red-500 mb-4">{error}</div>}
 
@@ -218,20 +208,20 @@ export function HistoryModal({
                       <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:justify-end">
                     <button
                       onClick={() => setSelectedVersionNums(displayedVersions.map((v) => v.version_num))}
-                      className="min-h-11 w-full rounded-xl bg-gray-200 px-2 text-sm hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 sm:min-h-0 sm:w-auto sm:rounded sm:px-3 sm:py-1"
+                      className={`${adminButton.secondary} w-full sm:w-auto`}
                     >
                       Seleziona tutte
                     </button>
                     <button
                       onClick={() => setSelectedVersionNums([])}
-                      className="min-h-11 w-full rounded-xl bg-gray-200 px-2 text-sm hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 sm:min-h-0 sm:w-auto sm:rounded sm:px-3 sm:py-1"
+                      className={`${adminButton.secondary} w-full sm:w-auto`}
                     >
                       Deseleziona
                     </button>
                     <button
-                      onClick={handleDeleteSelected}
+                      onClick={() => setConfirmation({ action: 'deleteSelected', versions: [...selectedVersionNums] })}
                       disabled={selectedVersionNums.length === 0}
-                      className="col-span-2 min-h-11 w-full rounded-xl bg-red-600 px-2 text-sm text-white hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed sm:col-span-1 sm:min-h-0 sm:w-auto sm:rounded sm:px-3 sm:py-1"
+                      className={`${adminButton.danger} col-span-2 w-full sm:col-span-1 sm:w-auto`}
                     >
                       Elimina selezionate ({selectedVersionNums.length})
                     </button>
@@ -265,7 +255,7 @@ export function HistoryModal({
                         <div className="text-sm text-gray-600 dark:text-gray-400 mb-2">
                           <p>
                             da <strong>{version.changed_by_username || 'Sconosciuto'}</strong> il{' '}
-                            <time>{new Date(version.changed_at).toLocaleString()}</time>
+                            <time>{formatDateTime(version.changed_at)}</time>
                           </p>
                         </div>
 
@@ -281,16 +271,16 @@ export function HistoryModal({
                       <div className="flex w-full gap-2 sm:w-auto sm:items-center">
                         {canRollback && version.operation !== 'DELETE' && version.version_num !== latestVersionNum && (
                           <button
-                            onClick={() => handleRollback(version.version_num)}
-                            className="min-h-11 flex-1 rounded-xl bg-blue-500 px-3 text-sm text-white hover:bg-blue-600 sm:min-h-0 sm:flex-none sm:rounded sm:py-1 sm:whitespace-nowrap"
+                            onClick={() => setConfirmation({ action: 'rollback', version: version.version_num })}
+                            className={`${adminButton.primary} flex-1 sm:flex-none sm:whitespace-nowrap`}
                           >
                             Ripristina
                           </button>
                         )}
                         {isAdmin && (
                           <button
-                            onClick={() => handleDeleteSingle(version.version_num)}
-                            className="min-h-11 flex-1 rounded-xl bg-red-600 px-3 text-sm text-white hover:bg-red-700 sm:min-h-0 sm:flex-none sm:rounded sm:py-1 sm:whitespace-nowrap"
+                            onClick={() => setConfirmation({ action: 'delete', version: version.version_num })}
+                            className={`${adminButton.danger} flex-1 sm:flex-none sm:whitespace-nowrap`}
                           >
                             Elimina
                           </button>
@@ -305,18 +295,24 @@ export function HistoryModal({
             {!loading && versions.length === 0 && (
               <div className="text-center text-gray-500">Nessuna cronologia disponibile</div>
             )}
-          </div>
-
-          <div className="shrink-0 border-t border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
-            <button
-              onClick={onClose}
-              className="min-h-12 w-full rounded-xl bg-gray-300 px-4 font-medium text-black hover:bg-gray-400 dark:bg-gray-700 dark:text-white dark:hover:bg-gray-600"
-            >
-              Chiudi
-            </button>
-          </div>
-        </Dialog.Panel>
-      </div>
-    </Dialog>
+      <ConfirmDialog
+        open={isOpen && confirmation !== null}
+        title={confirmation?.action === 'rollback' ? 'Ripristina versione' : 'Elimina versioni'}
+        message={confirmation?.action === 'rollback'
+          ? `Vuoi ripristinare la versione ${confirmation.version}?`
+          : confirmation?.action === 'delete'
+            ? `Vuoi eliminare la versione v${confirmation.version}?`
+            : `Vuoi eliminare ${confirmation?.versions.length ?? 0} versioni selezionate?`}
+        confirmLabel={confirmation?.action === 'rollback' ? 'Ripristina' : 'Elimina'}
+        onClose={() => setConfirmation(null)}
+        onConfirm={() => {
+          if (!confirmation) return;
+          setConfirmation(null);
+          if (confirmation.action === 'rollback') void handleRollback(confirmation.version);
+          else if (confirmation.action === 'delete') void handleDeleteSingle(confirmation.version);
+          else void handleDeleteSelected(confirmation.versions);
+        }}
+      />
+    </AppDialog>
   );
 }

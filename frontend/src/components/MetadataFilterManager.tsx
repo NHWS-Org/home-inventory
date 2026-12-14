@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog } from '@headlessui/react';
 import { useBottomSheetDrag } from './useBottomSheetDrag';
+import { useConfirmation } from './useConfirmation';
+import { adminButton } from './adminStyles';
 
 import {
   createFilterTemplate,
@@ -211,6 +213,7 @@ export default function MetadataFilterManager({
   triggerClassName?: string;
   onDialogClose?: () => void;
 }) {
+  const { confirm, dialog } = useConfirmation();
   const [isOpen, setIsOpen] = useState(false);
   const [templates, setTemplates] = useState<FilterTemplateListItem[]>([]);
   const [matchMode, setMatchMode] = useState<MatchMode>('all');
@@ -382,7 +385,7 @@ export default function MetadataFilterManager({
   }
 
   async function removeTemplate(templateId: number) {
-    if (!window.confirm('Eliminare il template selezionato?')) return;
+    if (await confirm({ title: 'Elimina template', message: 'Eliminare il template selezionato?' }) !== true) return;
     setBusy(true);
     try {
       await deleteFilterTemplate(templateId);
@@ -497,7 +500,7 @@ export default function MetadataFilterManager({
                           <span className="text-sm font-medium">Criterio {index + 1}</span>
                           {rows.length > 1 && (
                             <button
-                              className="text-sm text-red-600 hover:underline"
+                              className={adminButton.danger}
                               onClick={() => setRows((current) => current.filter((r) => r.id !== row.id))}
                               type="button"
                             >
@@ -800,14 +803,14 @@ export default function MetadataFilterManager({
                         )}
                         <div className="mt-3 flex gap-2">
                           <button
-                            className="rounded bg-amber-600 px-3 py-1 text-sm text-white hover:bg-amber-700"
+                            className={adminButton.secondary}
                             onClick={() => void editTemplate(template.id)}
                             type="button"
                           >
                             Modifica
                           </button>
                           <button
-                            className="rounded bg-red-600 px-3 py-1 text-sm text-white hover:bg-red-700"
+                            className={adminButton.danger}
                             onClick={() => void removeTemplate(template.id)}
                             type="button"
                           >
@@ -829,6 +832,7 @@ export default function MetadataFilterManager({
           </Dialog.Panel>
         </div>
       </Dialog>
+      {dialog}
     </>
   );
 }

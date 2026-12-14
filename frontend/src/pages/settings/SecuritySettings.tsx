@@ -1,5 +1,4 @@
 import { useEffect, useState, type FormEvent } from "react";
-import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import {
   cleanupSecuritySessions, getSecurityAudit, getSecurityStatus, getSecuritySessions, performSecurityAction,
@@ -7,6 +6,9 @@ import {
 } from "../../api";
 import { useAuth } from "../../useAuth";
 import { disablePushForBrowser } from "../../utils/pushNotifications";
+import { adminButton, adminControl } from "../../components/adminStyles";
+import { getApiErrorMessage } from "../../utils/errorMessages";
+import { formatDateTime } from "../../utils/dateTime";
 
 type Action = "revoke-sessions" | "rotate-key";
 
@@ -99,8 +101,7 @@ export default function SecuritySettings() {
       setUser(null);
       navigate("/login", { replace: true });
     } catch (failure) {
-      const detail = axios.isAxiosError<{ detail?: string }>(failure) ? failure.response?.data.detail : null;
-      setError(detail || "Operazione non riuscita. Verificare lo stato e i log prima di riprovare.");
+      setError(getApiErrorMessage(failure, "Operazione non riuscita. Verificare lo stato e i log prima di riprovare."));
     } finally {
       setPassword("");
       setBusy(false);
@@ -117,12 +118,12 @@ export default function SecuritySettings() {
             Sessioni non revocate{!sessionsLoading && !sessionsError && ` (${sessions.length})`}
           </h3>
           <button type="button" onClick={refreshSessions} disabled={sessionsLoading || busy}
-            className="min-h-11 border rounded px-3 py-2 disabled:opacity-50">
+            className={adminButton.secondary}>
             {sessionsLoading ? "Caricamento..." : "Aggiorna elenco"}
           </button>
         </div>
         <button type="button" onClick={cleanupSessions} disabled={busy || sessionsLoading}
-          className="min-h-11 border rounded px-3 py-2 disabled:opacity-50">
+          className={adminButton.secondary}>
           Pulisci sessioni scadute / disconnesse di tutti gli utenti
         </button>
         <p className="text-sm">La pulizia elimina subito solo sessioni scadute o revocate, senza password e senza disconnettere nessuno. Include anche quelle revocate, non mostrate nell'elenco.</p>
@@ -146,8 +147,8 @@ export default function SecuritySettings() {
                   </div>
                   <p className="text-sm">{[session.device_type, session.browser, session.operating_system].filter(Boolean).join(" · ") || "Dispositivo sconosciuto"}</p>
                   <dl className="text-sm grid gap-1 sm:grid-cols-2">
-                    <div><dt className="font-medium">Accesso</dt><dd>{new Date(`${session.created_at}Z`).toLocaleString()}</dd></div>
-                    <div><dt className="font-medium">Scadenza</dt><dd>{new Date(`${session.expires_at}Z`).toLocaleString()}</dd></div>
+                    <div><dt className="font-medium">Accesso</dt><dd>{formatDateTime(`${session.created_at}Z`)}</dd></div>
+                    <div><dt className="font-medium">Scadenza</dt><dd>{formatDateTime(`${session.expires_at}Z`)}</dd></div>
                   </dl>
                 </li>
               ))}
@@ -158,7 +159,7 @@ export default function SecuritySettings() {
       <div className="space-y-2">
         <p>Revoca tutte le sessioni senza cambiare la chiave di firma.</p>
         <button type="button" disabled={!status || busy} onClick={() => chooseAction("revoke-sessions")}
-          className="bg-red-700 text-white rounded px-3 py-2 disabled:opacity-50">
+          className={adminButton.danger}>
           Revoca tutte le sessioni
         </button>
       </div>
@@ -166,7 +167,7 @@ export default function SecuritySettings() {
         <p>Ruota la chiave automatica e revoca tutte le sessioni. La nuova chiave non viene mostrata.</p>
         {status?.rotation_message && <p role="status">{status.rotation_message}</p>}
         <button type="button" disabled={!status?.can_rotate || busy} onClick={() => chooseAction("rotate-key")}
-          className="bg-red-700 text-white rounded px-3 py-2 disabled:opacity-50">
+          className={adminButton.danger}>
           Ruota la chiave automatica
         </button>
       </div>
@@ -176,18 +177,18 @@ export default function SecuritySettings() {
           <label className="block" htmlFor="security-password">Password attuale dell'amministratore</label>
           <input id="security-password" type="password" autoComplete="current-password" required
             maxLength={1024} value={password} disabled={busy} onChange={(event) => setPassword(event.target.value)}
-            className="border rounded px-2 py-1" />
+            className={adminControl} />
           <label className="flex items-center gap-2">
             <input type="checkbox" required checked={confirmed} disabled={busy}
               onChange={(event) => setConfirmed(event.target.checked)} />
             Confermo la disconnessione di tutti gli utenti, incluso il mio account.
           </label>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button type="submit" disabled={!confirmed || !password || busy}
-              className="bg-red-700 text-white rounded px-3 py-2 disabled:opacity-50">
+              className={adminButton.dangerSolid}>
               {busy ? "Operazione in corso..." : "Conferma operazione"}
             </button>
-            <button type="button" disabled={busy} onClick={() => chooseAction(null)}>Annulla</button>
+            <button type="button" disabled={busy} onClick={() => chooseAction(null)} className={adminButton.secondary}>Annulla</button>
           </div>
         </form>
       )}

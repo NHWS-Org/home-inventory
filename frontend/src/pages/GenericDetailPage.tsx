@@ -1,5 +1,5 @@
-import { useParams, useLocation, Link } from "react-router-dom";
-import { useRef, useEffect, useState, useCallback } from 'react';
+import { useParams, useLocation, useSearchParams, Link } from "react-router-dom";
+import { useRef, useEffect, useState, useCallback, useId } from 'react';
 import {
   getInventoryById, getInventoryItems,
   getChecklistById, getChecklistItems,
@@ -7,7 +7,6 @@ import {
   getMetadataDefinitions, getItemMetadataValues,
   bulkUpsertItemMetadataValues, deleteItemMetadataValue, createAssignment, deleteAssignment } from "../api";
 import { Inventory, InventoryItem, Item, User, MetadataDefinition, ItemMetadataValue, ItemMetadataValueUpsert } from "../types";
-import { Dialog } from "@headlessui/react";
 import { FiArrowLeft, FiClock } from 'react-icons/fi';
 import { createPortal } from 'react-dom';
 import { useContext } from "react";
@@ -16,14 +15,18 @@ import { useSwipeable } from 'react-swipeable';
 import { HistoryModal } from "../components/HistoryModal";
 import { ITEMS_CHANGED_EVENT } from "../components/GlobalBarcodeScan";
 import ItemBarcodesEditor from "../components/ItemBarcodesEditor";
-import { useBottomSheetDrag } from "../components/useBottomSheetDrag";
 import { AddFromInventoryDialog, AssignExistingListItemDialog, AssignToListDialog, EditAssignmentDialog, ListLinkField, SourceAssignmentsDialog } from "../components/AssignmentDialogs";
-import { isAxiosError } from "axios";
 import { scrollPageToTop } from "../utils/scrollPageToTop";
 import MobileItemFilters from "../components/MobileItemFilters";
 import { useDesktopLayout } from "../useDesktopLayout";
 import { highlightSearchText } from "../utils/highlightText";
 import { evaluateFilter, getFilter, getFilters, type FilterResponse } from "../filtersApi";
+import ConfirmDialog from "../components/ConfirmDialog";
+import AppDialog from "../components/AppDialog";
+import { adminButton, adminControl } from "../components/adminStyles";
+import ContainerNavigation from "../components/ContainerNavigation";
+import { getApiErrorMessage, getErrorMessage } from "../utils/errorMessages";
+import { formatDateTime } from "../utils/dateTime";
 
 interface Props {
   item: Item;
@@ -48,8 +51,8 @@ async function createItemWithFeedback(data: Parameters<typeof createItem>[0]) {
   try {
     return await createItem(data);
   } catch (error) {
-    const detail = isAxiosError<{ detail?: string }>(error) ? error.response?.data?.detail : undefined;
-    window.alert(typeof detail === "string" ? `Creazione non riuscita: ${detail}` : "Creazione non riuscita. Riprova.");
+    const detail = getApiErrorMessage(error, "");
+    window.alert(detail ? `Creazione non riuscita: ${detail}` : "Creazione non riuscita. Riprova.");
     return null;
   }
 }
@@ -69,6 +72,8 @@ const ITEM_PRIORITY_LABELS: Record<number, string> = {
   1: "Alta",
   2: "Molto alta",
 };
+
+const rowActionButton = "h-9 w-9 shrink-0 rounded-lg bg-gray-200 text-sm text-gray-700 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600 md:h-auto md:w-auto md:rounded md:px-3 md:py-1 md:whitespace-nowrap";
 
 function getPriorityIndicator(priority: number) {
   return {
@@ -188,19 +193,20 @@ function MetadataFieldsSection({
   drafts: MetadataDraftMap;
   onChange: (definition: MetadataDefinition, value: string) => void;
 }) {
+  const fieldPrefix = useId();
   if (definitions.length === 0) {
     return null;
   }
 
   return (
-    <div className="mt-4 rounded border border-gray-200 p-3 dark:border-gray-700">
+    <div className="mt-4 rounded-xl border border-gray-200 p-3 dark:border-gray-700">
       <div className="space-y-3">
         {definitions.map((definition) => {
           const currentValue = getTypedValueForDefinition(definition, drafts[definition.id]);
 
           return (
             <div key={definition.id}>
-              <label className="mb-1 block text-sm font-medium">
+              <label htmlFor={`${fieldPrefix}-${definition.id}`} className="mb-1 block text-sm font-medium">
                 {definition.label}
                 {definition.is_required ? ' *' : ''}
               </label>
@@ -211,15 +217,17 @@ function MetadataFieldsSection({
               )}
               {definition.field_type === 'TEXT' && (
                 <input
+                  id={`${fieldPrefix}-${definition.id}`}
                   type="text"
-                  className="w-full border rounded p-1 dark:bg-gray-800"
+                  className={adminControl}
                   value={currentValue}
                   onChange={(event) => onChange(definition, event.target.value)}
                 />
               )}
               {definition.field_type === 'LIST' && (
                 <select
-                  className="w-full border rounded p-1 dark:bg-gray-800"
+                  id={`${fieldPrefix}-${definition.id}`}
+                  className={adminControl}
                   value={currentValue}
                   onChange={(event) => onChange(definition, event.target.value)}
                 >
@@ -231,10 +239,11 @@ function MetadataFieldsSection({
               )}
               {definition.field_type === 'NUMBER' && (
                 <input
+                  id={`${fieldPrefix}-${definition.id}`}
                   type="number"
                   inputMode="decimal"
                   step="0.0001"
-                  className="w-full border rounded p-1 dark:bg-gray-800"
+                  className={adminControl}
                   value={currentValue}
                   onChange={(event) => onChange(definition, event.target.value)}
                 />
@@ -243,15 +252,16 @@ function MetadataFieldsSection({
                 <div className="space-y-2">
                   <div className="space-y-2">
                     <input
+                      id={`${fieldPrefix}-${definition.id}`}
                       type="date"
-                      className="w-full border rounded p-1 dark:bg-gray-800"
+                      className={adminControl}
                       value={currentValue}
                       onChange={(event) => onChange(definition, event.target.value)}
                     />
                     {currentValue && (
                       <button
                         type="button"
-                        className="min-h-11 w-full rounded border px-3 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700"
+                        className={`${adminButton.secondary} w-full`}
                         onClick={() => onChange(definition, '')}
                       >
                         Svuota
@@ -265,7 +275,8 @@ function MetadataFieldsSection({
               )}
               {definition.field_type === 'BOOLEAN' && (
                 <select
-                  className="w-full border rounded p-1 dark:bg-gray-800"
+                  id={`${fieldPrefix}-${definition.id}`}
+                  className={adminControl}
                   value={currentValue}
                   onChange={(event) => onChange(definition, event.target.value)}
                 >
@@ -282,6 +293,62 @@ function MetadataFieldsSection({
   );
 }
 
+function ItemTextFields({ prefix, name, description, onNameChange, onDescriptionChange }: {
+  prefix: string;
+  name: string;
+  description: string;
+  onNameChange: (value: string) => void;
+  onDescriptionChange: (value: string) => void;
+}) {
+  return <>
+    <div className="mb-3">
+      <label htmlFor={`${prefix}-name`} className="mb-1 block text-sm font-medium">Nome</label>
+      <input id={`${prefix}-name`} type="text" className={adminControl} value={name} onChange={event => onNameChange(event.target.value)} />
+    </div>
+    <div className="mb-3">
+      <label htmlFor={`${prefix}-description`} className="mb-1 block text-sm font-medium">Descrizione</label>
+      <input id={`${prefix}-description`} type="text" className={adminControl} value={description} onChange={event => onDescriptionChange(event.target.value)} />
+    </div>
+  </>;
+}
+
+function ItemQuantityFields({ prefix, isChecklist, isInventory, quantity, priority, onQuantityChange, onPriorityChange }: {
+  prefix: string;
+  isChecklist: boolean;
+  isInventory: boolean;
+  quantity: number;
+  priority: number;
+  onQuantityChange: (value: number) => void;
+  onPriorityChange: (value: number) => void;
+}) {
+  return <>
+    {isInventory && <div className="mb-4">
+      <label htmlFor={`${prefix}-quantity`} className="mb-1 block text-sm font-medium">Quantità</label>
+      <div className="grid grid-cols-3 gap-2">
+        <button type="button" onClick={() => onQuantityChange(Math.max(0, quantity - 1))}
+          aria-label="Diminuisci quantità" className={`${adminButton.secondary} text-xl`}>−</button>
+        <input id={`${prefix}-quantity`} type="number" inputMode="numeric" min="0"
+          className={`${adminControl} text-center`} value={quantity}
+          onChange={event => onQuantityChange(Math.max(0, Number(event.target.value)))} />
+        <button type="button" onClick={() => onQuantityChange(quantity + 1)}
+          aria-label="Aumenta quantità" className={`${adminButton.secondary} text-xl`}>+</button>
+      </div>
+    </div>}
+    {isChecklist && <>
+      <label className="mb-4 flex min-h-11 items-center gap-2">
+        <input type="checkbox" checked={quantity > 0} onChange={event => onQuantityChange(event.target.checked ? 1 : 0)} />
+        Elemento completato
+      </label>
+      <div className="mb-4">
+        <label htmlFor={`${prefix}-priority`} className="mb-1 block text-sm font-medium">Priorità</label>
+        <select id={`${prefix}-priority`} value={priority} onChange={event => onPriorityChange(Number(event.target.value))} className={adminControl}>
+          {ITEM_PRIORITY_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+      </div>
+    </>}
+  </>;
+}
+
 export function SwipeableItemRow({
   item, search = '', isMobile, isChecklist, isInventory, user,
   isEditMode, selectedItems, setSelectedItems, setItemBeingEdited,
@@ -291,6 +358,7 @@ export function SwipeableItemRow({
   const [isItemHistoryOpen, setIsItemHistoryOpen] = useState(false);
   const [isPriorityMenuOpen, setIsPriorityMenuOpen] = useState(false);
   const [assignDialog, setAssignDialog] = useState<'assign' | 'link' | 'sources' | 'edit' | null>(null);
+  const [rowConfirmation, setRowConfirmation] = useState<{ type: 'delete' } | { type: 'stock'; message: string; updated: Item } | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const priorityMenuRef = useRef<HTMLSpanElement>(null);
 
@@ -384,12 +452,7 @@ export function SwipeableItemRow({
   const handleDelete = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    //console.log("Elimina premuto", item);
-    if (confirm("Vuoi eliminare questo elemento?")) {
-      deleteItem(item.id).then(() => {
-        setItems((prev) => prev.filter((i) => i.id !== item.id));
-      });
-    }
+    setRowConfirmation({ type: 'delete' });
     setAction(null);
   };
 
@@ -405,16 +468,19 @@ export function SwipeableItemRow({
       const detail = (err as { response?: { status?: number; data?: { detail?: { code?: string; available?: number; requested?: number; source_name?: string } } } })?.response;
       if (detail?.status === 409 && detail.data?.detail?.code === 'insufficient_stock') {
         const d = detail.data.detail;
-        if (window.confirm(`Stock insufficiente per "${d.source_name}": disponibili ${d.available}, richiesti ${d.requested}.\n\nOK = azzera lo stock e spunta\nAnnulla = non spuntare`)) {
-          try {
-            applyUpdate(await updateItem(item.id, updated, 'zero'));
-          } catch {
-            alert('Operazione non riuscita');
-          }
-        }
+        setRowConfirmation({ type: 'stock', message: `Stock insufficiente per "${d.source_name}": disponibili ${d.available}, richiesti ${d.requested}. Vuoi azzerare lo stock e spuntare?`, updated });
         return;
       }
       alert('Operazione non riuscita');
+    }
+  };
+
+  const changeQuantity = async (delta: number) => {
+    const updated = { ...item, quantity: Math.max(0, item.quantity + delta) };
+    const result = await updateItem(item.id, updated);
+    if (result) {
+      applyUpdate(result);
+      window.dispatchEvent(new Event(ITEMS_CHANGED_EVENT));
     }
   };
 
@@ -554,15 +620,6 @@ export function SwipeableItemRow({
                 {item.quantity === 0 && ((item.assignment.source_stock ?? 0) < item.assignment.qty || (item.assignment.source_net_qty ?? 0) < 0) ? ' ⚠️' : ''}
               </button>
             )}
-            {isChecklist && !item.assignment && !isViewer && !isEditMode && (
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); setAssignDialog('link'); }}
-                className="mt-1 hidden min-h-11 self-start rounded-xl bg-blue-100 px-3 py-2 text-sm text-blue-800 dark:bg-blue-900 dark:text-blue-200 md:block"
-              >
-                📥 Assegna
-              </button>
-            )}
             {isInventory && ((item.assignment_count ?? 0) > 0 || (item.assigned_qty ?? 0) > 0) && (
               <button
                 type="button"
@@ -592,18 +649,18 @@ export function SwipeableItemRow({
                   ))}
               </div>
             )}
+            <div className="min-w-0 break-words text-[11px] leading-4 text-gray-400 [overflow-wrap:anywhere] md:mt-1 md:text-xs">
+              <span className="sr-only md:not-sr-only">Ultima modifica: </span>
+              {item.username_mod} - {formatDateTime(item.data_mod)}{" "}
+              <span className="whitespace-nowrap">· v{item.version_num}</span>
+            </div>
           </div>
         </div>
-        <div className="col-start-1 row-start-2 min-w-0 self-center break-words text-[11px] leading-4 text-gray-400 md:mt-1 md:text-xs">
-          <span className="sr-only md:not-sr-only">Ultima modifica: </span>
-          {item.username_mod} - {new Date(item.data_mod).toLocaleString()}{" "}
-          <span className="whitespace-nowrap">· v{item.version_num}</span>
-        </div>
-        <div className="contents md:col-start-2 md:row-start-1 md:row-span-2 md:flex md:items-center md:justify-end md:gap-1.5">
-          <div className="col-start-2 row-start-2 flex flex-wrap justify-end gap-1 md:contents">
+        <div className="col-start-2 row-start-1 flex flex-col-reverse items-end justify-center gap-1 min-[520px]:flex-row-reverse min-[520px]:items-center md:flex-row md:gap-1.5">
+          <div className="flex flex-wrap justify-end gap-1 md:contents">
             <button
               type="button"
-              className="h-9 w-9 shrink-0 rounded-lg bg-gray-200 text-sm text-gray-700 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600 md:h-auto md:w-auto md:rounded md:px-3 md:py-1 md:whitespace-nowrap"
+              className={rowActionButton}
               onClick={(e) => {
                 e.stopPropagation();
                 setIsItemHistoryOpen(true);
@@ -617,7 +674,7 @@ export function SwipeableItemRow({
             {isInventory && !isViewer && !isEditMode && (
               <button
                 type="button"
-                className="h-9 w-9 shrink-0 rounded-lg bg-gray-200 text-sm text-gray-700 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600 md:h-auto md:w-auto md:rounded md:px-3 md:py-1 md:whitespace-nowrap"
+                className={rowActionButton}
                 onClick={(e) => { e.stopPropagation(); setAssignDialog('assign'); }}
                 title="Assegna a una lista"
                 aria-label="Assegna a una lista"
@@ -630,11 +687,12 @@ export function SwipeableItemRow({
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); setAssignDialog('link'); }}
-                className="h-9 w-9 shrink-0 rounded-lg bg-blue-100 text-sm text-blue-800 dark:bg-blue-900 dark:text-blue-200 md:hidden"
+                className={rowActionButton}
                 title="Assegna da inventario"
                 aria-label="Assegna da inventario"
               >
-                📥
+                <span className="inline md:hidden">📥</span>
+                <span className="hidden md:inline">📥 Assegna</span>
               </button>
             )}
             {isEditMode && !isViewer && (
@@ -643,8 +701,7 @@ export function SwipeableItemRow({
                   type="button"
                   className="h-9 w-9 shrink-0 rounded-lg bg-yellow-500 text-base text-white md:h-auto md:w-auto md:rounded md:px-2 md:py-1 md:text-sm"
                   onClick={(e) => {
-                    e.stopPropagation();
-                    cloneItem();
+                    handleClone(e);
                   }}
                   aria-label="Clona item"
                 >
@@ -655,8 +712,7 @@ export function SwipeableItemRow({
                   type="button"
                   className="h-9 w-9 shrink-0 rounded-lg bg-blue-500 text-base text-white md:h-auto md:w-auto md:rounded md:px-2 md:py-1 md:text-sm"
                   onClick={(e) => {
-                    e.stopPropagation();
-                    setItemBeingEdited(item);
+                    handleEdit(e);
                   }}
                   aria-label="Modifica item"
                 >
@@ -689,13 +745,7 @@ export function SwipeableItemRow({
                 className="min-h-11 w-full rounded-lg bg-gray-400 text-lg hover:bg-gray-600 disabled:opacity-40 md:min-h-0 md:w-auto md:rounded md:px-3 md:py-1 md:text-sm"
                 onClick={(e) => {
                   e.stopPropagation();
-                  const updated = { ...item, quantity: Math.max(0, item.quantity - 1) };
-                  updateItem(item.id, updated).then((upd) => {
-                    if (upd) {
-                      setItems(prev => prev.map(i => i.id === upd.id ? upd : i));
-                      window.dispatchEvent(new Event(ITEMS_CHANGED_EVENT));
-                    }
-                  });
+                  void changeQuantity(-1);
                 }}
               >
                 -
@@ -707,13 +757,7 @@ export function SwipeableItemRow({
                 className="min-h-11 w-full rounded-lg bg-gray-400 text-lg hover:bg-gray-600 md:min-h-0 md:w-auto md:rounded md:px-3 md:py-1 md:text-sm"
                 onClick={(e) => {
                   e.stopPropagation();
-                  const updated = { ...item, quantity: item.quantity + 1 };
-                  updateItem(item.id, updated).then((upd) => {
-                    if (upd) {
-                      setItems(prev => prev.map(i => i.id === upd.id ? upd : i));
-                      window.dispatchEvent(new Event(ITEMS_CHANGED_EVENT));
-                    }
-                  });
+                  void changeQuantity(1);
                 }}
               >
                 +
@@ -747,11 +791,40 @@ export function SwipeableItemRow({
         entityId={item.id}
         entityName={item.name}
       />
+      {rowConfirmation && <ConfirmDialog
+        open
+        title={rowConfirmation.type === 'delete' ? 'Elimina elemento' : 'Stock insufficiente'}
+        message={rowConfirmation.type === 'delete' ? 'Vuoi eliminare questo elemento?' : rowConfirmation.message}
+        confirmLabel={rowConfirmation.type === 'delete' ? 'Elimina' : 'Azzera e spunta'}
+        onClose={() => setRowConfirmation(null)}
+        onConfirm={() => {
+          const current = rowConfirmation;
+          setRowConfirmation(null);
+          void (async () => {
+            try {
+              if (current.type === 'delete') {
+                await deleteItem(item.id);
+                setItems(prev => prev.filter(i => i.id !== item.id));
+              } else {
+                applyUpdate(await updateItem(item.id, current.updated, 'zero'));
+              }
+            } catch {
+              alert('Operazione non riuscita');
+            }
+          })();
+        }}
+      />}
     </div>
   );
 }
 
 export default function InventoryDetailPage() {
+  const location = useLocation();
+  return <InventoryDetailContent key={location.pathname} />;
+}
+
+function InventoryDetailContent() {
+  const pageRef = useRef<HTMLDivElement>(null);
   const isMobile = !useDesktopLayout();
   const compactControls = !useDesktopLayout(1280);
   const authContext = useContext(AuthContext);
@@ -760,18 +833,29 @@ export default function InventoryDetailPage() {
   const isViewer = user?.role?.name === 'viewer';
   const canEdit = Boolean(user?.role?.name && user.role.name !== 'viewer');
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
-  const importExportSheetDrag = useBottomSheetDrag(() => setIsShareModalOpen(false));
   const [csvTextarea, setCsvTextarea] = useState('');
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const { id } = useParams();
   const location = useLocation();
-  const [filterText, setFilterText] = useState(() => new URLSearchParams(location.search).get('filtro') || "");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const filterText = searchParams.get('filtro') || "";
+  const setFilterText = useCallback((value: string) => {
+    const params = new URLSearchParams(searchParams);
+    if (value) params.set('filtro', value);
+    else params.delete('filtro');
+    params.delete('item');
+    if (params.toString() !== searchParams.toString()) {
+      setSearchParams(params, { replace: true, state: location.state });
+    }
+  }, [searchParams, setSearchParams, location.state]);
   const [isAddFromInventoryOpen, setIsAddFromInventoryOpen] = useState(false);
   const [barcodeFilter, setBarcodeFilter] = useState<'all' | 'with' | 'without'>('all');
   const basePath = location.pathname.split("/")[1] as "inventories" | "checklists";
   const isInventory = basePath === "inventories";
   const isChecklist = basePath === "checklists";
   const [inventory, setInventory] = useState<Inventory | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [isInsertMode, setisInsertMode] = useState(false);
   const [newItemLink, setNewItemLink] = useState<{ item: InventoryItem; qty: number } | null>(null);
   const [items, setItems] = useState<Item[]>([]);
@@ -782,6 +866,9 @@ export default function InventoryDetailPage() {
   const [isEditMode, setIsEditMode] = useState(false);
   const [isMoreActionsOpen, setIsMoreActionsOpen] = useState(false);
   const [selectedItems, setSelectedItems] = useState<number[]>([]);
+  const [deleteTargets, setDeleteTargets] = useState<number[] | null>(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deletingItems, setDeletingItems] = useState(false);
   const [sortBy, setSortBy] = useState<'name' | 'date' | 'quantity'>(() => {
     const stored = localStorage.getItem('item_sortBy');
     // Migrazione: se era "date" (vecchio default), "priority" o non impostato, passa a "name"
@@ -803,7 +890,6 @@ export default function InventoryDetailPage() {
     return 'desc';
   });
   const [itemBeingEdited, setItemBeingEdited] = useState<Item | null>(null);
-  const filtroParam = filterText;
   const [isCloning, setIsCloning] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [metadataDefinitions, setMetadataDefinitions] = useState<MetadataDefinition[]>([]);
@@ -845,39 +931,48 @@ export default function InventoryDetailPage() {
       return [{ id: definition.id, label: definition.label, value }];
     });
 
-useEffect(() => {
-  const fetchData = async () => {
-    if (!id) return;
+  useEffect(() => {
+    const scroller = pageRef.current?.closest('[data-page-scroll]');
+    if (scroller) scroller.scrollTop = 0;
+  }, []);
 
-    const getById  = isInventory ? getInventoryById  : getChecklistById;
-    const getItems = isInventory ? getInventoryItems : getChecklistItems;
-
-    const inventoryData = await getById(Number(id));
-    if (inventoryData) setInventory(inventoryData as Inventory);
-
-    const definitionsData = await getMetadataDefinitions(Number(id), true);
-    setMetadataDefinitions(definitionsData);
-    try {
-      const filtersData = await getFilters();
-      const targetType = isChecklist ? 'CHECKLIST' : 'INVENTORY';
-      setFilterTemplates(filtersData.filter(filter =>
-        (filter.container_type === null || filter.container_type === targetType)
-        && !filter.validation_error
-        && filter.scope_preview.scope_type !== 'none'
-        && (filter.scope_preview.scope_type === 'global'
-          || filter.scope_preview.scope_type === 'all_inventories' && targetType === 'INVENTORY'
-          || filter.scope_preview.scope_type === 'all_checklists' && targetType === 'CHECKLIST'
-          || filter.scope_preview.inventories.some(container => container.id === Number(id))),
-      ));
-    } catch {
-      setFilterApplyError('Impossibile caricare i filtri salvati.');
-    }
-
-    const itemsData = await getItems(Number(id));
-    if (Array.isArray(itemsData)) setItems(itemsData as Item[]);
-  };
-  fetchData();
-}, [id, isInventory, isChecklist]);
+  useEffect(() => {
+    let active = true;
+    const fetchData = async () => {
+      if (!id) return;
+      try {
+        const getById = isInventory ? getInventoryById : getChecklistById;
+        const getItems = isInventory ? getInventoryItems : getChecklistItems;
+        const inventoryData = await getById(Number(id));
+        const definitionsData = await getMetadataDefinitions(Number(id), true);
+        const itemsData = await getItems(Number(id));
+        if (!active) return;
+        setInventory(inventoryData);
+        setMetadataDefinitions(definitionsData);
+        setItems(itemsData);
+        setLoadError('');
+        try {
+          const filtersData = await getFilters();
+          const targetType = isChecklist ? 'CHECKLIST' : 'INVENTORY';
+          if (active) setFilterTemplates(filtersData.filter(filter =>
+            (filter.container_type === null || filter.container_type === targetType)
+            && !filter.validation_error
+            && filter.scope_preview.scope_type !== 'none'
+            && (filter.scope_preview.scope_type === 'global'
+              || filter.scope_preview.scope_type === 'all_inventories' && targetType === 'INVENTORY'
+              || filter.scope_preview.scope_type === 'all_checklists' && targetType === 'CHECKLIST'
+              || filter.scope_preview.inventories.some(container => container.id === Number(id))),
+          ));
+        } catch {
+          if (active) setFilterApplyError('Impossibile caricare i filtri salvati.');
+        }
+      } catch {
+        if (active) setLoadError('Impossibile caricare il contenitore. Potrebbe non essere più disponibile.');
+      }
+    };
+    void fetchData();
+    return () => { active = false; };
+  }, [id, isInventory, isChecklist, loadAttempt]);
 
   useEffect(() => {
     const refresh = async () => {
@@ -906,7 +1001,7 @@ useEffect(() => {
       if (isViewer) setFilterText(target.name);
       else setItemBeingEdited(target);
     });
-  }, [items, location.search, location.key, id, isViewer]);
+  }, [items, location.search, location.key, id, isViewer, setFilterText]);
 
   useEffect(() => {
     if (!itemBeingEdited) {
@@ -1104,9 +1199,6 @@ useEffect(() => {
     void applyTemplateToList(selectedTemplateId);
   }, [selectedTemplateId, inventory, items, applyTemplateToList]);
 
-  const addItemSheetDrag = useBottomSheetDrag(() => setisInsertMode(false));
-  const editItemSheetDrag = useBottomSheetDrag(() => setItemBeingEdited(null));
-
   const compactActions = canEdit && (
     <div className={isMobile
       ? "fixed bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] left-1/2 z-40 flex -translate-x-1/2 flex-col items-center"
@@ -1120,16 +1212,7 @@ useEffect(() => {
             </>
           )}
           {isEditMode && selectedItems.length > 0 && (
-            <button type="button" onClick={async () => {
-              if (!window.confirm('Sei sicuro di voler eliminare gli oggetti selezionati?')) return;
-              for (const selectedId of selectedItems) await deleteItem(selectedId);
-              setSelectedItems([]);
-              setIsEditMode(false);
-              const getItems = isInventory ? getInventoryItems : getChecklistItems;
-              const refreshed = inventory && await getItems(inventory.id);
-              if (refreshed) setItems(refreshed);
-              setIsMoreActionsOpen(false);
-            }} className="min-h-11 w-full rounded-xl bg-red-600 px-3 text-left text-sm font-medium text-white">🗑️ Elimina selezionati ({selectedItems.length})</button>
+            <button type="button" disabled={deletingItems} onClick={() => setDeleteTargets([...selectedItems])} className="min-h-11 w-full rounded-xl bg-red-600 px-3 text-left text-sm font-medium text-white disabled:opacity-50">🗑️ Elimina selezionati ({selectedItems.length})</button>
           )}
           {isChecklist && (
             <button type="button" onClick={() => { setIsMoreActionsOpen(false); setIsAddFromInventoryOpen(true); }} className="min-h-11 w-full rounded-xl bg-emerald-600 px-3 text-left text-sm font-medium text-white">📥 Aggiungi da inventario</button>
@@ -1137,7 +1220,7 @@ useEffect(() => {
           <button type="button" onClick={() => {
             setIsMoreActionsOpen(false);
             const now = new Date();
-            const header = `${inventory?.name} (${now.toLocaleString()})`;
+            const header = `${inventory?.name} (${formatDateTime(now)})`;
             const withQty = items.filter((item) => item.quantity > 0).sort((a, b) => a.name.localeCompare(b.name));
             const zeroQty = items.filter((item) => item.quantity === 0).sort((a, b) => a.name.localeCompare(b.name));
             const lines = [...withQty, ...zeroQty].map((item) => `- ${item.quantity}x ${item.name}${item.description ? ` (${item.description})` : ''}`);
@@ -1166,12 +1249,12 @@ useEffect(() => {
   );
 
   return (
-    <div className="relative p-3 sm:p-4">
+    <div ref={pageRef} className="relative p-3 sm:p-4">
       {inventory && (
         <div className="fixed inset-x-4 top-20 z-50 md:hidden">
           <div className="grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2">
             <Link
-              to={`/${basePath}${filtroParam ? `?filtro=${encodeURIComponent(filtroParam)}` : ""}`}
+              to={`/${basePath}${filterText ? `?filtro=${encodeURIComponent(filterText)}` : ""}`}
               aria-label={`Torna all'elenco ${isChecklist ? 'delle liste' : 'degli inventari'}`}
               className="grid h-11 w-12 place-items-center rounded-xl bg-gray-100 text-xl text-blue-700 dark:bg-gray-800 dark:text-blue-300"
             ><FiArrowLeft aria-hidden="true" /></Link>
@@ -1181,18 +1264,23 @@ useEffect(() => {
             </button>
           </div>
           <p className="mt-1 truncate px-1 text-xs leading-tight text-gray-600 dark:text-gray-300">
-            Creato da: {inventory.owner.username ? `${inventory.owner.username}` : "Sconosciuto"} | Data modifica: {new Date(inventory.data_mod).toLocaleString()}{" "}
+            Creato da: {inventory.owner.username ? `${inventory.owner.username}` : "Sconosciuto"} | Data modifica: {formatDateTime(inventory.data_mod)}{" "}
             <span className="whitespace-nowrap">· v{inventory.version_num}</span>
           </p>
         </div>
       )}
-      <div className={`relative z-10 bg-white pb-1 dark:bg-gray-900 md:sticky md:top-0 ${compactControls ? 'md:pt-16' : ''}`}>
-        <Link
-          to={`/${basePath}${filtroParam ? `?filtro=${encodeURIComponent(filtroParam)}` : ""}`}
-          className="mb-1 hidden text-sm text-blue-500 hover:underline md:inline-block"
-        >
-          ← Torna all'elenco {isChecklist ? "delle liste" : "degli inventari"}
-        </Link>
+      <div className="sticky top-0 z-20 bg-white pb-1 dark:bg-gray-900 md:pt-16">
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
+          <Link
+            to={`/${basePath}${filterText ? `?filtro=${encodeURIComponent(filterText)}` : ""}`}
+            className="mb-1 hidden text-sm text-blue-500 hover:underline md:inline-block"
+          >
+            ← Torna all'elenco {isChecklist ? "delle liste" : "degli inventari"}
+          </Link>
+          <div className="min-w-0 flex-1">
+            <ContainerNavigation basePath={basePath} currentId={Number(id)} search={filterText} />
+          </div>
+        </div>
         {inventory && (
           <>
             <div className="mb-1 hidden flex-wrap items-center justify-between gap-2 md:flex">
@@ -1211,22 +1299,13 @@ useEffect(() => {
             </div>
             <p className="mb-1 hidden text-xs text-gray-600 dark:text-gray-400 sm:mb-2 sm:text-sm md:block">
               Creato da: {inventory.owner.username ? `${inventory.owner.username}` : "Sconosciuto"} | Data modifica:{" "}
-              {new Date(inventory.data_mod).toLocaleString()}{" "}
+              {formatDateTime(inventory.data_mod)}{" "}
               <span className="whitespace-nowrap">· v{inventory.version_num}</span>
             </p>
             <hr className="mb-1 hidden sm:mb-2 md:block" />
           </>
         )}
-      </div>
-
-      {inventory ? (
-        <div>
-          {compactControls && !isMobile && !canEdit && (
-            <div className="fixed right-4 top-4 z-40 flex justify-end rounded-2xl bg-white/95 p-1 shadow-lg backdrop-blur dark:bg-gray-900/95">
-              <button type="button" onClick={(event) => scrollPageToTop(event.currentTarget)} aria-label="Torna in cima alla pagina" className="min-h-11 rounded-xl border border-gray-300 px-3 text-sm dark:border-gray-600">↑ In cima</button>
-            </div>
-          )}
-          {compactControls && (
+          {inventory && (
             <MobileItemFilters
               search={filterText}
               onSearch={setFilterText}
@@ -1262,168 +1341,37 @@ useEffect(() => {
                 setFilterApplyError('');
                 const params = new URLSearchParams(location.search);
                 params.delete('filter_id');
-                window.history.replaceState(null, '', `${location.pathname}${params.size ? `?${params}` : ''}`);
+                setSearchParams(params, { replace: true, state: location.state });
               }}
               onReset={() => {
-                setFilterText('');
                 setBarcodeFilter('all');
                 setSelectedTemplateId('');
                 setMetadataFilteredItemIds(null);
                 setMetadataFilterSummary(null);
-                window.history.replaceState(null, '', location.pathname);
+                setSearchParams({}, { replace: true, state: location.state });
               }}
+              selectionActions={isEditMode ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => setSelectedItems(sortedItems.map(item => item.id))} className={adminButton.primary}>Seleziona tutti</button>
+                  <button type="button" onClick={() => setSelectedItems([])} className={adminButton.secondary}>Deseleziona tutti</button>
+                </div>
+              ) : undefined}
             />
           )}
+      </div>
+
+      {loadError ? (
+        <div role="alert" className="rounded-xl bg-red-50 p-3 text-red-700 dark:bg-red-950 dark:text-red-200">
+          {loadError} <button type="button" className={adminButton.secondary} onClick={() => setLoadAttempt(value => value + 1)}>Riprova</button>
+        </div>
+      ) : inventory ? (
+        <div>
+          {compactControls && !isMobile && !canEdit && (
+            <div className="fixed right-4 top-4 z-40 flex justify-end rounded-2xl bg-white/95 p-1 shadow-lg backdrop-blur dark:bg-gray-900/95">
+              <button type="button" onClick={(event) => scrollPageToTop(event.currentTarget)} aria-label="Torna in cima alla pagina" className="min-h-11 rounded-xl border border-gray-300 px-3 text-sm dark:border-gray-600">↑ In cima</button>
+            </div>
+          )}
           {filterApplyError && <p role="alert" className="mb-2 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{filterApplyError}</p>}
-          {!compactControls && (
-          <div className="z-10 mb-2 flex flex-wrap items-center gap-1.5 border-b bg-white px-1 py-1.5 dark:bg-gray-900 sm:sticky sm:top-16 sm:mb-3 sm:gap-2 sm:py-2">
-            <label htmlFor="sort-by-select" className="hidden sm:inline text-sm font-medium">Ordina per:</label>
-            {isChecklist && (
-              <button
-                type="button"
-                onClick={() => {
-                  const next = prioritySortOrder === 'desc' ? 'asc' : 'desc';
-                  localStorage.setItem('item_prioritySortOrder', next);
-                  setPrioritySortOrder(next);
-                }}
-                className="min-h-10 rounded border px-2 sm:min-h-0 sm:py-1 whitespace-nowrap"
-                aria-label={prioritySortOrder === 'desc'
-                  ? 'Priorità: prima alta (tocca per invertire)'
-                  : 'Priorità: prima bassa (tocca per invertire)'}
-                title={prioritySortOrder === 'desc'
-                  ? 'Priorità: prima alta (tocca per invertire)'
-                  : 'Priorità: prima bassa (tocca per invertire)'}
-              >
-                🔥<span className="hidden sm:inline"> Priorità</span> {prioritySortOrder === 'desc' ? '⬇️' : '⬆️'}
-              </button>
-            )}
-            <select
-              id="sort-by-select"
-              aria-label="Ordina per"
-              value={isChecklist && sortBy === "quantity" ? "name" : sortBy}
-              onChange={(e) => {
-                const value = e.target.value as 'name' | 'date' | 'quantity';
-                localStorage.setItem('item_sortBy', value);
-                setSortBy(value);
-              }}
-              className="min-h-10 min-w-0 flex-1 rounded border px-2 py-1 sm:min-h-0 sm:flex-none"
-            >
-              <option value="date">Data modifica</option>
-              <option value="name">Nome</option>
-              {!isChecklist && <option value="quantity">Quantità</option>}
-            </select>
-            <button
-              type="button"
-              onClick={() => {
-                const newOrder = sortOrder === 'asc' ? 'desc' : 'asc';
-                localStorage.setItem('item_sortOrder', newOrder);
-                setSortOrder(newOrder);
-              }}
-              className="min-h-10 min-w-10 rounded border px-2 sm:min-h-0 sm:min-w-0 sm:py-1"
-              aria-label={sortOrder === 'asc' ? 'Inverti ordine: passa a decrescente' : 'Inverti ordine: passa a crescente'}
-              title={`Ordina in ordine ${sortOrder === 'asc' ? 'decrescente' : 'crescente'}`}
-            >
-              <span aria-hidden="true">{sortOrder === 'asc' ? '⬆️' : '⬇️'}</span>
-            </button>
-            <div className="w-full sm:w-auto">
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <input
-                  type="text"
-                  placeholder="Filtra la lista..."
-                  value={filterText}
-                  onChange={(e) => setFilterText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
-                      setFilterText('');
-                    }
-                  }}
-                  className="min-h-10 min-w-0 flex-1 rounded border px-2 py-1 sm:min-h-0 sm:flex-none sm:w-auto"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFilterText('');
-                    setBarcodeFilter('all');
-                    window.history.replaceState(null, '', location.pathname);
-                  }}
-                  aria-label="Cancella filtro"
-                  className="min-h-10 min-w-10 rounded bg-gray-300 px-2 py-1 text-gray-700 dark:bg-gray-700 dark:text-gray-300 sm:min-w-0 sm:px-4 sm:py-2"
-                >
-                  <span className="inline sm:hidden" aria-hidden="true">❌</span>
-                  <span className="hidden sm:inline">Cancella filtro</span>
-                </button>
-                <select
-                  value={barcodeFilter}
-                  onChange={(e) => setBarcodeFilter(e.target.value as 'all' | 'with' | 'without')}
-                  className="min-h-10 w-28 rounded border px-1.5 py-1 sm:min-h-0 sm:w-auto"
-                  title="Filtra per barcode"
-                >
-                  <option value="all">🏷️ Tutti</option>
-                  <option value="with">🏷️ Con barcode</option>
-                  <option value="without">🏷️ Senza barcode</option>
-                </select>
-              </div>
-            </div>
-            {(isInventory || isChecklist) && (
-              <div className="flex w-full items-center gap-1.5 sm:w-auto sm:gap-2">
-                <label className="hidden sm:inline text-sm font-medium whitespace-nowrap">Filtro salvato:</label>
-                <select
-                  value={selectedTemplateId}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    if (!value) {
-                      setSelectedTemplateId('');
-                      setMetadataFilteredItemIds(null);
-                      setMetadataFilterSummary(null);
-                      setFilterApplyError('');
-                      return;
-                    }
-                    const templateId = Number(value);
-                    setSelectedTemplateId(templateId);
-                  }}
-                  className="min-h-10 min-w-0 flex-1 rounded border px-2 py-1 sm:min-h-0 sm:flex-none sm:min-w-[220px]"
-                >
-                  <option value="">Filtro salvato: nessuno</option>
-                  {filterTemplates.map((template) => (
-                    <option key={template.id} value={template.id}>{template.name}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-            {isEditMode && (
-                <div className="mb-1 grid w-full grid-cols-2 gap-2 sm:ml-auto sm:w-auto">
-                <button
-                    onClick={() => setSelectedItems(sortedItems.map(item => item.id))}
-                    className="min-h-10 w-full rounded bg-blue-500 px-2 py-1 text-sm text-white"
-                >
-                    Seleziona tutti
-                </button>
-                <button
-                    onClick={() => setSelectedItems([])}
-                    className="min-h-10 w-full rounded bg-gray-500 px-2 py-1 text-sm text-white"
-                >
-                    Deseleziona tutti
-                </button>
-                </div>
-            )}
-          </div>
-          )}
-          {!compactControls && metadataFilterSummary && (
-            <div className="mb-3 flex items-center gap-2 rounded border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950 dark:text-indigo-100">
-              <span>{metadataFilterSummary}</span>
-              <button
-                className="ml-auto rounded bg-indigo-600 px-3 py-1 text-white hover:bg-indigo-700"
-                onClick={() => {
-                  setMetadataFilteredItemIds(null);
-                  setMetadataFilterSummary(null);
-                  setSelectedTemplateId('');
-                }}
-                type="button"
-              >
-                Rimuovi filtro
-              </button>
-            </div>
-          )}
           <ul className="mb-20">
             {sortedItems.map((item) => (
               <SwipeableItemRow
@@ -1464,18 +1412,9 @@ useEffect(() => {
         </button>
         {isEditMode && selectedItems.length > 0 && (
           <button
-            onClick={async () => {
-              if (!window.confirm("Sei sicuro di voler eliminare gli oggetti selezionati?")) return;
-              for (const id of selectedItems) {
-                await deleteItem(id);
-              }
-              setSelectedItems([]);
-              setIsEditMode(false);
-              const getItems = isInventory ? getInventoryItems : getChecklistItems;
-              const refreshed = inventory && await getItems(inventory.id);
-              if (refreshed) setItems(refreshed);
-            }}
-            className="flex h-10 min-w-12 items-center justify-center rounded-xl bg-red-600 px-3 py-2 text-white shadow-lg hover:bg-red-700"
+            disabled={deletingItems}
+            onClick={() => setDeleteTargets([...selectedItems])}
+            className="flex h-10 min-w-12 items-center justify-center rounded-xl bg-red-600 px-3 py-2 text-white shadow-lg hover:bg-red-700 disabled:opacity-50"
           >
             <span className="inline md:hidden">🗑️ {( selectedItems.length )}</span>
             <span className="hidden md:inline">Elimina {( selectedItems.length )}</span>
@@ -1495,7 +1434,7 @@ useEffect(() => {
           <button
             onClick={() => {
               const now = new Date();
-              const header = `${inventory?.name} (${now.toLocaleString()})`;
+              const header = `${inventory?.name} (${formatDateTime(now)})`;
               const withQty = items.filter(i => i.quantity > 0).sort((a, b) => a.name.localeCompare(b.name));
               const zeroQty = items.filter(i => i.quantity === 0).sort((a, b) => a.name.localeCompare(b.name));
               const lines = [...withQty, ...zeroQty].map(i =>
@@ -1552,17 +1491,7 @@ useEffect(() => {
         document.body,
       )}
 
-      <Dialog open={isInsertMode} onClose={() => setisInsertMode(false)} className="relative z-50">
-        <div className="fixed inset-0 bg-black/40" aria-hidden="true" />
-        <div className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4">
-          <Dialog.Panel
-            style={{ transform: `translateY(${addItemSheetDrag.offset}px)`, transition: addItemSheetDrag.isDragging ? 'none' : 'transform 220ms ease-out' }}
-            className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-2xl dark:bg-gray-900 dark:text-white sm:rounded-2xl sm:p-6"
-          >
-            <button type="button" aria-label="Chiudi o trascina verso il basso" {...addItemSheetDrag.gripProps} className="mx-auto mb-3 flex h-8 w-16 touch-none items-center justify-center sm:hidden">
-              <span className="h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" />
-            </button>
-            <Dialog.Title className="mb-4 text-lg font-semibold">Nuovo oggetto</Dialog.Title>
+      <AppDialog open={isInsertMode} onClose={() => setisInsertMode(false)} title="Nuovo oggetto" size="2xl">
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -1583,7 +1512,7 @@ useEffect(() => {
                     try {
                       await createAssignment(newItem.id, newItemLink.item.id, newItemLink.qty);
                     } catch (err) {
-                      window.alert(err instanceof Error ? err.message : "Collegamento non riuscito");
+                      window.alert(getErrorMessage(err, "Collegamento non riuscito"));
                     }
                   }
                   const getItems = isInventory ? getInventoryItems : getChecklistItems;
@@ -1599,14 +1528,8 @@ useEffect(() => {
                 }
               }}
             >
-              <div className="mb-2">
-                <label className="block text-sm font-medium">Nome</label>
-                <input type="text" className="min-h-12 w-full border rounded p-3" value={newItemName} onChange={(e) => setNewItemName(e.target.value)} />
-              </div>
-              <div className="mb-2">
-                <label className="block text-sm font-medium">Descrizione</label>
-                <input type="text" className="min-h-12 w-full border rounded p-3" value={newItemDescription} onChange={(e) => setNewItemDescription(e.target.value)} />
-              </div>
+              <ItemTextFields prefix="new-item" name={newItemName} description={newItemDescription}
+                onNameChange={setNewItemName} onDescriptionChange={setNewItemDescription} />
               {isChecklist && canEdit && (
                 <ListLinkField
                   current={newItemLink ? { name: newItemLink.item.name, qty: newItemLink.qty } : null}
@@ -1617,64 +1540,9 @@ useEffect(() => {
                   onClear={() => setNewItemLink(null)}
                 />
               )}
-              {isInventory && (
-                <div className="mb-4">
-                  <label className="block text-sm font-medium">Quantità</label>
-                  <div className="grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setNewItemQuantity((prev) => Math.max(0, prev - 1))}
-                      aria-label="Diminuisci quantità"
-                      className="min-h-12 w-full bg-gray-400 rounded hover:bg-gray-600 text-xl leading-none"
-                    >
-                      −
-                    </button>
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      min="0"
-                      className="min-h-12 w-full border rounded p-2 text-center"
-                      value={newItemQuantity}
-                      onChange={(e) => setNewItemQuantity(Math.max(0, Number(e.target.value)))}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setNewItemQuantity((prev) => prev + 1)}
-                      aria-label="Aumenta quantità"
-                      className="min-h-12 w-full bg-gray-400 rounded hover:bg-gray-600 text-xl leading-none"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-              )}
-              {isChecklist && (
-                <div className="mb-4">
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={newItemQuantity > 0}
-                      onChange={(e) => setNewItemQuantity(e.target.checked ? 1 : 0)}
-                    />
-                    Elemento completato
-                  </label>
-                </div>
-              )}
-              {isChecklist && (
-                <div className="mb-4">
-                  <label htmlFor="new-item-priority" className="mb-1 block text-sm font-medium">Priorità</label>
-                  <select
-                    id="new-item-priority"
-                    value={newItemPriority}
-                    onChange={(event) => setNewItemPriority(Number(event.target.value))}
-                    className="min-h-12 w-full rounded border p-3 dark:bg-gray-800"
-                  >
-                    {ITEM_PRIORITY_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
+              <ItemQuantityFields prefix="new-item" isInventory={isInventory} isChecklist={isChecklist}
+                quantity={newItemQuantity} priority={newItemPriority}
+                onQuantityChange={setNewItemQuantity} onPriorityChange={setNewItemPriority} />
               <MetadataFieldsSection
                 definitions={metadataDefinitions.filter((definition) => definition.is_active)}
                 drafts={newItemMetadataDrafts}
@@ -1707,30 +1575,18 @@ useEffect(() => {
                     setisInsertMode(false);
                     setNewItemMetadataDrafts({});
                   }}
-                  className="min-h-12 w-full rounded-xl bg-gray-400 px-4 font-medium hover:bg-gray-600"
+                  className={`${adminButton.secondary} w-full`}
                 >
                   Chiudi
                 </button>
-                <button type="submit" className="min-h-12 w-full rounded-xl bg-blue-500 px-4 font-medium text-white hover:bg-blue-600">
+                <button type="submit" className={`${adminButton.primary} w-full`}>
                   Aggiungi
                 </button>
               </div>
             </form>
-          </Dialog.Panel>
-        </div>
-      </Dialog>
+      </AppDialog>
 
-      <Dialog open={!!itemBeingEdited} onClose={() => setItemBeingEdited(null)} className="relative z-50">
-        <div className="fixed inset-0 bg-black/40" aria-hidden="true" />
-        <div className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4">
-          <Dialog.Panel
-            style={{ transform: `translateY(${editItemSheetDrag.offset}px)`, transition: editItemSheetDrag.isDragging ? 'none' : 'transform 220ms ease-out' }}
-            className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-2xl dark:bg-gray-900 dark:text-white sm:rounded-2xl sm:p-6"
-          >
-            <button type="button" aria-label="Chiudi o trascina verso il basso" {...editItemSheetDrag.gripProps} className="mx-auto mb-3 flex h-8 w-16 touch-none items-center justify-center sm:hidden">
-              <span className="h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" />
-            </button>
-            <Dialog.Title className="mb-4 text-lg font-semibold">{isCloning ? "Clona oggetto" : "Modifica oggetto"}</Dialog.Title>
+      <AppDialog open={!!itemBeingEdited} onClose={() => setItemBeingEdited(null)} title={isCloning ? "Clona oggetto" : "Modifica oggetto"} size="2xl">
             {itemBeingEdited && (
               <form
               onSubmit={async (e) => {
@@ -1797,106 +1653,13 @@ useEffect(() => {
                 }
               }}
               >
-                <div className="mb-2">
-                  <label className="block text-sm font-medium">Nome</label>
-                  <input
-                    type="text"
-                    className="min-h-12 w-full border rounded p-3"
-                    value={itemBeingEdited.name}
-                    onChange={(e) =>
-                      setItemBeingEdited({ ...itemBeingEdited, name: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="mb-2">
-                  <label className="block text-sm font-medium">Descrizione</label>
-                  <input
-                    type="text"
-                    className="min-h-12 w-full border rounded p-3"
-                    value={itemBeingEdited.description || ""}
-                    onChange={(e) =>
-                      setItemBeingEdited({ ...itemBeingEdited, description: e.target.value })
-                    }
-                  />
-                </div>
-                {isInventory && (
-                  <div className="mb-4">
-                    <label className="block text-sm font-medium">Quantità</label>
-                    <div className="grid grid-cols-3 gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setItemBeingEdited((prev) =>
-                            prev ? { ...prev, quantity: Math.max(0, prev.quantity - 1) } : prev
-                          )
-                        }
-                        aria-label="Diminuisci quantità"
-                        className="min-h-12 w-full bg-gray-400 rounded hover:bg-gray-600 text-xl leading-none"
-                      >
-                        −
-                      </button>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        min="0"
-                        className="min-h-12 w-full border rounded p-2 text-center"
-                        value={itemBeingEdited.quantity}
-                        onChange={(e) =>
-                          setItemBeingEdited({
-                            ...itemBeingEdited,
-                            quantity: Math.max(0, Number(e.target.value)),
-                          })
-                        }
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setItemBeingEdited((prev) =>
-                            prev ? { ...prev, quantity: prev.quantity + 1 } : prev
-                          )
-                        }
-                        aria-label="Aumenta quantità"
-                        className="min-h-12 w-full bg-gray-400 rounded hover:bg-gray-600 text-xl leading-none"
-                      >
-                        +
-                      </button>
-                    </div>
-                  </div>
-                )}
-                {isChecklist && (
-                  <div className="mb-4">
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={itemBeingEdited.quantity > 0}
-                        onChange={(e) =>
-                          setItemBeingEdited({
-                            ...itemBeingEdited,
-                            quantity: e.target.checked ? 1 : 0,
-                          })
-                        }
-                      />
-                      Elemento completato
-                    </label>
-                  </div>
-                )}
-                {isChecklist && (
-                  <div className="mb-4">
-                    <label htmlFor="edit-item-priority" className="mb-1 block text-sm font-medium">Priorità</label>
-                    <select
-                      id="edit-item-priority"
-                      value={itemBeingEdited.priority ?? 0}
-                      onChange={(event) =>
-                        setItemBeingEdited({ ...itemBeingEdited, priority: Number(event.target.value) })
-                      }
-                      className="min-h-12 w-full rounded border p-3 dark:bg-gray-800"
-                    >
-                      {ITEM_PRIORITY_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>{option.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
+                <ItemTextFields prefix="edit-item" name={itemBeingEdited.name} description={itemBeingEdited.description || ""}
+                  onNameChange={name => setItemBeingEdited(previous => previous ? { ...previous, name } : previous)}
+                  onDescriptionChange={description => setItemBeingEdited(previous => previous ? { ...previous, description } : previous)} />
+                <ItemQuantityFields prefix="edit-item" isInventory={isInventory} isChecklist={isChecklist}
+                  quantity={itemBeingEdited.quantity} priority={itemBeingEdited.priority ?? 0}
+                  onQuantityChange={quantity => setItemBeingEdited(previous => previous ? { ...previous, quantity } : previous)}
+                  onPriorityChange={priority => setItemBeingEdited(previous => previous ? { ...previous, priority } : previous)} />
                 {isChecklist && !isCloning && canEdit && (
                   <ListLinkField
                     current={itemBeingEdited.assignment
@@ -2009,33 +1772,21 @@ useEffect(() => {
                       setEditingMetadataDrafts({});
                       setEditingMetadataValues([]);
                     }}
-                    className="min-h-12 w-full rounded-xl bg-gray-400 px-4 font-medium hover:bg-gray-600"
+                    className={`${adminButton.secondary} w-full`}
                   >
                     Chiudi
                   </button>
                   <button
                     type="submit"
-                    className={`min-h-12 w-full rounded-xl px-4 font-medium text-white hover:opacity-90 ${isCloning ? "bg-yellow-500 hover:bg-yellow-600" : "bg-green-600 hover:bg-green-700"}`}
+                    className={`${adminButton.primary} w-full`}
                   >
                     {isCloning ? "Clona" : "Salva modifiche"}
                   </button>
                 </div>
               </form>
             )}
-          </Dialog.Panel>
-        </div>
-      </Dialog>
-      <Dialog open={isShareModalOpen} onClose={() => setIsShareModalOpen(false)} className="relative z-50">
-        <div className="fixed inset-0 bg-black/30" aria-hidden="true" />
-        <div className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4">
-          <Dialog.Panel
-            style={{ transform: `translateY(${importExportSheetDrag.offset}px)`, transition: importExportSheetDrag.isDragging ? 'none' : 'transform 220ms ease-out' }}
-            className="max-h-[92dvh] w-full space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] text-gray-900 shadow-2xl dark:bg-gray-900 dark:text-white sm:max-w-lg sm:rounded-xl sm:p-6 sm:pb-6"
-          >
-            <button type="button" aria-label="Chiudi o trascina verso il basso" {...importExportSheetDrag.gripProps} className="mx-auto mb-2 flex h-8 w-16 touch-none items-center justify-center sm:hidden">
-              <span className="h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" />
-            </button>
-            <Dialog.Title className="text-lg font-semibold mb-2">Importa / Esporta CSV</Dialog.Title>
+      </AppDialog>
+      <AppDialog open={isShareModalOpen} onClose={() => setIsShareModalOpen(false)} title="Importa / Esporta CSV" size="lg">
             <button
               onClick={() => {
                 const csvContent = [
@@ -2051,23 +1802,25 @@ useEffect(() => {
                 link.setAttribute("download", `${inventory?.name || 'inventory'}.csv`);
                 link.click();
               }}
-              className="w-full px-3 py-2 bg-green-600 text-white rounded hover:bg-green-700"
+              className={`${adminButton.secondary} w-full`}
             >
               Esporta in CSV
             </button>
 
-            <div className="flex items-center gap-4">
-              <label className="text-sm font-medium">Modalità importazione:</label>
+            <label className="block space-y-1 text-sm font-medium">
+              <span>Modalità importazione</span>
               <select
                 value={importMode}
                 onChange={(e) => setImportMode(e.target.value as 'merge' | 'replace')}
-                className="border rounded p-1"
+                className={adminControl}
               >
                 <option value="merge">Unisci per nome</option>
                 <option value="replace">Sostituisci completamente</option>
               </select>
-            </div>
-            <input
+            </label>
+            <label className="block space-y-1 text-sm font-medium">
+              <span>Importa da file CSV</span>
+              <input
               type="file"
               accept=".csv"
               onChange={async (e) => {
@@ -2077,24 +1830,28 @@ useEffect(() => {
                 handleCSVImport(text);
                 setIsShareModalOpen(false);
               }}
-              className="w-full border rounded p-2"
-            />
+                className={`${adminControl} py-2`}
+              />
+            </label>
 
             <div>
+              <label className="block space-y-1 text-sm font-medium">
+              <span>Importa da testo</span>
               <textarea
                 placeholder="Incolla qui il CSV"
                 rows={4}
-                className="w-full border rounded p-2"
+                className={`${adminControl} py-2`}
                 value={csvTextarea}
                 onChange={(e) => setCsvTextarea(e.target.value)}
               />
+              </label>
               <button
                 onClick={() => {
                   handleCSVImport(csvTextarea);
                   setCsvTextarea('');
                   setIsShareModalOpen(false);
                 }}
-                className="mt-2 px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700"
+                className={`${adminButton.primary} mt-2`}
               >
                 Importa da testo
               </button>
@@ -2103,14 +1860,12 @@ useEffect(() => {
             <div className="flex justify-end">
               <button
                 onClick={() => setIsShareModalOpen(false)}
-                className="px-3 py-1 bg-gray-400 rounded hover:bg-gray-600"
+                className={adminButton.secondary}
               >
                 Chiudi
               </button>
             </div>
-          </Dialog.Panel>
-        </div>
-      </Dialog>
+      </AppDialog>
 
       <HistoryModal
         isOpen={isHistoryOpen}
@@ -2132,6 +1887,41 @@ useEffect(() => {
       {isAddFromInventoryOpen && inventory && (
         <AddFromInventoryDialog listId={inventory.id} onClose={() => setIsAddFromInventoryOpen(false)} />
       )}
+      {deleteError && <div role="alert" className="fixed bottom-20 left-4 z-50 rounded-xl bg-red-700 p-3 text-white">{deleteError} <button type="button" onClick={() => setDeleteError('')} aria-label="Chiudi errore">×</button></div>}
+      {deleteTargets && <ConfirmDialog
+        open
+        title="Elimina oggetti"
+        message={`Eliminare ${deleteTargets.length} ${deleteTargets.length === 1 ? 'oggetto selezionato' : 'oggetti selezionati'}?`}
+        onClose={() => setDeleteTargets(null)}
+        onConfirm={() => {
+          const targets = deleteTargets;
+          setDeleteTargets(null);
+          setDeleteError('');
+          setDeletingItems(true);
+          void (async () => {
+            const deleted: number[] = [];
+            try {
+              for (const target of targets) {
+                await deleteItem(target);
+                deleted.push(target);
+              }
+              setItems(previous => previous.filter(item => !deleted.includes(item.id)));
+              const getItems = isInventory ? getInventoryItems : getChecklistItems;
+              if (inventory) setItems(await getItems(inventory.id));
+              setIsEditMode(false);
+              setIsMoreActionsOpen(false);
+            } catch {
+              setDeleteError(deleted.length === targets.length
+                ? 'Oggetti eliminati, ma aggiornamento elenco non riuscito. Ricarica la pagina.'
+                : `Eliminazione interrotta: ${deleted.length} ${deleted.length === 1 ? 'oggetto eliminato' : 'oggetti eliminati'}. Riprova.`);
+            } finally {
+              setItems(previous => previous.filter(item => !deleted.includes(item.id)));
+              setSelectedItems(previous => previous.filter(id => !deleted.includes(id)));
+              setDeletingItems(false);
+            }
+          })();
+        }}
+      />}
     </div>
   );
 }

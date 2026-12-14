@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, lazy, Suspense } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Dialog } from '@headlessui/react';
 import {
   addItemBarcode,
   createItem,
@@ -15,8 +14,10 @@ import type { BarcodeLookupResult, BarcodeMatch } from '../types';
 const BarcodeScanner = lazy(() => import('./BarcodeScanner'));
 import { useAuth } from '../useAuth';
 import { useKeyboardScanner } from '../useKeyboardScanner';
-import { useBottomSheetDrag } from './useBottomSheetDrag';
 import ItemSelectionList from './ItemSelectionList';
+import AppDialog from './AppDialog';
+import { adminButton, adminControl } from './adminStyles';
+import { getErrorMessage as errorMessage } from '../utils/errorMessages';
 
 export const ITEMS_CHANGED_EVENT = 'barcode-items-changed';
 
@@ -28,12 +29,6 @@ type Mode = 'menu' | 'create' | 'associate';
 
 const kindOf = (m: BarcodeMatch): Kind => (m.inventory_type === 'CHECKLIST' ? 'checklists' : 'inventories');
 const targetKey = (t: Target) => `${t.kind}:${t.id}`;
-
-function errorMessage(err: unknown): string {
-  const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
-  if (typeof detail === 'string') return detail;
-  return err instanceof Error && err.message ? err.message : 'Operazione non riuscita';
-}
 
 const fetchItems = (kind: Kind, id: number): Promise<ListItem[]> =>
   (kind === 'checklists' ? getChecklistItems(id) : getInventoryItems(id)) as Promise<ListItem[]>;
@@ -242,8 +237,6 @@ export default function GlobalBarcodeScan() {
     setScannerOpen(true);
   };
 
-  const scanSheetDrag = useBottomSheetDrag(() => { if (!busy) closeAll(); });
-
   if (!user?.username) return null;
 
   const product = scan?.lookup.product ?? null;
@@ -256,7 +249,7 @@ export default function GlobalBarcodeScan() {
       <label htmlFor="barcode-target" className="block text-sm font-medium">Inventario / lista</label>
       <select
         id="barcode-target"
-        className="w-full border rounded p-1 dark:bg-gray-800"
+        className={adminControl}
         value={targetKeySel}
         onChange={(e) => {
           setTargetKeySel(e.target.value);
@@ -290,34 +283,18 @@ export default function GlobalBarcodeScan() {
         </Suspense>
       )}
 
-      <Dialog open={loading || scan !== null || error !== null} onClose={() => !busy && !loading && closeAll()} className="relative z-50">
-        <div className="fixed inset-0 bg-black/40" aria-hidden="true" />
-        <div className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4">
-          <Dialog.Panel
-            style={{ transform: `translateY(${scanSheetDrag.offset}px)`, transition: scanSheetDrag.isDragging ? 'none' : 'transform 220ms ease-out' }}
-            className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl dark:bg-gray-900 dark:text-white sm:rounded-2xl"
-          >
-            <div className="shrink-0 px-5 pb-3 pt-3 sm:px-6 sm:pt-5">
-              <button type="button" aria-label="Chiudi o trascina verso il basso" {...scanSheetDrag.gripProps} className="mx-auto mb-3 flex h-8 w-16 touch-none items-center justify-center sm:hidden">
-                <span className="h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" />
-              </button>
-              <div className="flex items-center justify-between gap-3">
-                {loading ? (
-                  <Dialog.Title className="text-lg font-semibold">Ricerca codice…</Dialog.Title>
-                ) : scan ? (
-                  <div>
-                    <Dialog.Title className="text-lg font-semibold">
-                      {matches.length > 0 ? (matches.length > 1 ? 'Prodotti trovati' : 'Prodotto trovato') : 'Nuovo codice'}
-                    </Dialog.Title>
-                    <p className="mt-1 break-all font-mono text-xs text-gray-500 dark:text-gray-400">{scan.code}</p>
-                  </div>
-                ) : (
-                  <Dialog.Title className="text-lg font-semibold">Scansione non riuscita</Dialog.Title>
-                )}
-                {!loading && <button type="button" disabled={busy} onClick={closeAll} aria-label="Chiudi" className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-2xl text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800">×</button>}
-              </div>
-            </div>
-            <div className="overflow-y-auto px-5 pb-5 sm:px-6">
+      <AppDialog
+        open={loading || scan !== null || error !== null}
+        onClose={() => { if (!busy && !loading) closeAll(); }}
+        title={loading ? 'Ricerca codice…' : scan
+          ? matches.length > 0 ? (matches.length > 1 ? 'Prodotti trovati' : 'Prodotto trovato') : 'Nuovo codice'
+          : 'Scansione non riuscita'}
+        description={!loading && scan ? <p className="mt-1 break-all font-mono text-xs text-gray-500 dark:text-gray-400">{scan.code}</p> : undefined}
+        closeLabel={loading ? undefined : 'Chiudi'}
+        closeDisabled={busy}
+        size="lg"
+        scrollable
+      >
               {loading && <p className="py-2 text-sm text-gray-600 dark:text-gray-300">Attendi mentre cerco il codice…</p>}
               {!loading && !scan && error && <p className="rounded-xl bg-red-50 p-4 text-red-700 dark:bg-red-950/40 dark:text-red-300" role="alert">{error}</p>}
               {!loading && scan && (
@@ -345,34 +322,34 @@ export default function GlobalBarcodeScan() {
                             </div>
                             <div className="grid grid-cols-2 gap-2">
                               {canEdit && isChecklistMatch(m) && (
-                                <button disabled={busy} onClick={() => void setQuantity(m, qty ? 0 : 1)} className="col-span-2 min-h-12 rounded-xl bg-green-600 px-3 font-medium text-white hover:bg-green-700 disabled:opacity-50">
+                                <button disabled={busy} onClick={() => void setQuantity(m, qty ? 0 : 1)} className={`${adminButton.primary} col-span-2`}>
                                   {qty ? 'Segna da fare' : 'Segna completato'}
                                 </button>
                               )}
                               {canEdit && !isChecklistMatch(m) && (
                                 <>
-                                  <button disabled={busy} onClick={() => void setQuantity(m, qty + 1)} className="min-h-12 rounded-xl bg-green-600 px-3 font-medium text-white hover:bg-green-700 disabled:opacity-50">+1 pezzo</button>
-                                  <button disabled={busy || !qty} onClick={() => void setQuantity(m, qty - 1)} className="min-h-12 rounded-xl bg-orange-500 px-3 font-medium text-white hover:bg-orange-600 disabled:opacity-50">−1 pezzo</button>
+                                  <button disabled={busy} onClick={() => void setQuantity(m, qty + 1)} className={adminButton.secondary}>+1 pezzo</button>
+                                  <button disabled={busy || !qty} onClick={() => void setQuantity(m, qty - 1)} className={adminButton.secondary}>−1 pezzo</button>
                                   <input
                                     type="number"
                                     inputMode="numeric"
                                     min="0"
                                     aria-label={`Quantità per ${m.name}`}
                                     placeholder="Quantità"
-                                    className="min-h-12 min-w-0 rounded-xl border border-gray-300 px-3 text-center dark:border-gray-700 dark:bg-gray-800"
+                                    className={`${adminControl} min-w-0 text-center`}
                                     value={quantities[m.item_id] ?? ''}
                                     onChange={(e) => setQuantities((prev) => ({ ...prev, [m.item_id]: e.target.value }))}
                                   />
                                   <button
                                     disabled={busy || !(quantities[m.item_id] ?? '').trim()}
                                     onClick={() => void setQuantity(m, Number(quantities[m.item_id]))}
-                                    className="min-h-12 rounded-xl border border-blue-600 px-3 font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50 dark:text-blue-300 dark:hover:bg-blue-950/40"
+                                    className={adminButton.secondary}
                                   >
                                     Imposta quantità
                                   </button>
                                 </>
                               )}
-                              <button onClick={() => openMatch(m)} className="col-span-2 flex min-h-12 items-center justify-center gap-2 rounded-xl bg-purple-600 px-3 font-medium text-white hover:bg-purple-700">
+                              <button onClick={() => openMatch(m)} className={`${adminButton.primary} col-span-2 gap-2`}>
                                 Apri prodotto <span aria-hidden="true">→</span>
                               </button>
                             </div>
@@ -381,9 +358,9 @@ export default function GlobalBarcodeScan() {
                       })}
                     </ul>
                     {error && <p className="mb-2 mt-3 text-sm text-red-600" role="alert">{error}</p>}
-                    <button onClick={rescan} className="mt-3 min-h-12 w-full rounded-xl border border-gray-300 px-4 font-medium dark:border-gray-700">Scansiona un altro codice</button>
+                    <button onClick={rescan} className={`${adminButton.secondary} mt-3 w-full`}>Scansiona un altro codice</button>
                     {matches.length > 0 && (
-                      <button type="button" disabled={busy} onClick={closeAll} className="mt-3 min-h-12 w-full rounded-xl bg-blue-600 px-4 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+                      <button type="button" disabled={busy} onClick={closeAll} className={`${adminButton.primary} mt-3 w-full`}>
                         Chiudi
                       </button>
                     )}
@@ -434,23 +411,23 @@ export default function GlobalBarcodeScan() {
                       >
                         <div className="mb-3">
                           <label htmlFor="barcode-new-name" className="mb-1 block text-sm font-medium">Nome</label>
-                          <input id="barcode-new-name" autoFocus className="min-h-12 w-full rounded-xl border border-gray-300 px-3 dark:border-gray-700 dark:bg-gray-800" value={newName} onChange={(e) => setNewName(e.target.value)} />
+                          <input id="barcode-new-name" autoFocus className={adminControl} value={newName} onChange={(e) => setNewName(e.target.value)} />
                         </div>
                         <div className="mb-3">
                           <label htmlFor="barcode-new-description" className="mb-1 block text-sm font-medium">Descrizione</label>
-                          <input id="barcode-new-description" className="min-h-12 w-full rounded-xl border border-gray-300 px-3 dark:border-gray-700 dark:bg-gray-800" value={newDescription} onChange={(e) => setNewDescription(e.target.value)} />
+                          <input id="barcode-new-description" className={adminControl} value={newDescription} onChange={(e) => setNewDescription(e.target.value)} />
                         </div>
                         {error && <p className="mb-3 text-sm text-red-600" role="alert">{error}</p>}
                         <div className="grid grid-cols-2 gap-2 pt-1">
-                          <button type="button" disabled={busy} onClick={closeAll} className="min-h-12 rounded-xl border border-gray-300 px-4 font-medium dark:border-gray-700">Annulla</button>
-                          <button type="submit" disabled={busy || !newName.trim() || !target} className="min-h-12 rounded-xl bg-purple-600 px-4 font-medium text-white hover:bg-purple-700 disabled:opacity-50">Crea prodotto</button>
+                          <button type="button" disabled={busy} onClick={closeAll} className={adminButton.secondary}>Annulla</button>
+                          <button type="submit" disabled={busy || !newName.trim() || !target} className={adminButton.primary}>Crea prodotto</button>
                         </div>
                       </form>
                     ) : (
                       <div>
                         <input
                           aria-label="Cerca prodotto da collegare"
-                          className="mb-2 min-h-12 w-full rounded-xl border border-gray-300 px-3 dark:border-gray-700 dark:bg-gray-800"
+                          className={`${adminControl} mb-2`}
                           placeholder="Cerca oggetto..."
                           value={search}
                           onChange={(e) => setSearch(e.target.value)}
@@ -470,12 +447,12 @@ export default function GlobalBarcodeScan() {
                         {selectedItemId !== null && <p className="mb-3 text-sm text-gray-600 dark:text-gray-300" aria-live="polite">Prodotto selezionato: {targetItems.find((item) => item.id === selectedItemId)?.name}</p>}
                         {error && <p className="mb-3 text-sm text-red-600" role="alert">{error}</p>}
                         <div className="grid grid-cols-2 gap-2 pt-1">
-                          <button type="button" disabled={busy} onClick={closeAll} className="min-h-12 rounded-xl border border-gray-300 px-4 font-medium dark:border-gray-700">Annulla</button>
+                          <button type="button" disabled={busy} onClick={closeAll} className={adminButton.secondary}>Annulla</button>
                           <button
                             type="button"
                             disabled={busy || selectedItemId === null}
                             onClick={() => void submitAssociate()}
-                            className="min-h-12 rounded-xl bg-purple-600 px-5 font-medium text-white hover:bg-purple-700 disabled:opacity-50"
+                            className={adminButton.primary}
                           >
                             Associa
                           </button>
@@ -486,10 +463,7 @@ export default function GlobalBarcodeScan() {
                 )}
                 </>
               )}
-            </div>
-          </Dialog.Panel>
-        </div>
-      </Dialog>
+      </AppDialog>
     </>
   );
 }

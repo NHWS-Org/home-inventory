@@ -28,6 +28,16 @@ La homepage mostra agli utenti autenticati gli inventari e le liste accessibili
 piu recenti. Il limite `UI_RECENT_ITEMS_LIMIT` e configurato dall'admin; gli
 altri utenti possono leggerne solo il valore necessario alla homepage.
 
+Ricerca e filtri usano la stessa barra compatta su desktop e mobile e restano
+visibili durante lo scorrimento. Nel dettaglio di un inventario o di una lista,
+i controlli precedente/successivo mostrano i nomi dei contenitori vicini e la
+posizione corrente, rispettando ordine e ricerca dell'elenco di provenienza.
+Aprendo un dettaglio da un link diretto si usa invece l'ordinamento salvato per
+quel tipo di contenitore.
+Modificando la ricerca nel dettaglio, la navigazione si aggiorna mostrando solo
+i contenitori corrispondenti. Il testo cercato resta nell'URL e viene mantenuto
+passando al contenitore precedente o successivo e tornando all'elenco.
+
 ### HTTPS e certificati frontend
 
 Nginx espone HTTP sulla porta 80 solo per il redirect permanente (308) verso
@@ -382,6 +392,12 @@ mobile si aprono dalla voce **Account** della barra inferiore, insieme a
 profilo, impostazioni, About, tema ed Esci. Senza accesso la barra mobile
 mostra solo **Home** e **Accedi**; About e tema sono in fondo alla pagina.
 
+In **Profilo** e **Impostazioni**, la sezione selezionata è salvata nell'URL:
+puoi ricaricare la pagina, condividere il link o usare avanti/indietro del browser.
+Ad esempio, `/profile?tab=devices` apre i dispositivi e
+`/settings?tab=backup` apre i backup. Su mobile il profilo apre una sezione
+alla volta. I link non modificano i permessi di accesso.
+
 Per le date puoi scegliere una data fissa, **OGGI** oppure **OGGI + X giorni**.
 X puo essere positivo, zero o negativo: ad esempio `OGGI + 7` trova date
 relative alla prossima settimana e `OGGI - 3` a tre giorni fa. Anche i limiti
@@ -543,6 +559,15 @@ docker-compose up --build -d
 The home page shows authenticated users their most recently modified accessible
 inventories and lists. The admin configures `UI_RECENT_ITEMS_LIMIT`; other users
 can read only the value needed by the home page.
+
+Search and filters share the same compact bar on desktop and mobile and remain
+visible while scrolling. Inventory and list details provide previous/next
+controls with neighboring container names and the current position, preserving
+the order and search of the source list. Direct links use the saved sort order
+for that container type instead.
+Changing the search in a detail page updates navigation to matching containers
+only. The search stays in the URL and is preserved when moving to neighboring
+containers or returning to the list.
 
 ### Frontend HTTPS
 

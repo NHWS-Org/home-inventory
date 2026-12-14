@@ -9,10 +9,15 @@ import { SESSION_RENEWED } from "../utils/sessionRenewal";
 import { useAuth } from "../useAuth";
 
 import { useDesktopLayout } from "../useDesktopLayout";
+import { useSectionParam } from "../components/useSectionParam";
+import { adminButton, adminControl } from "../components/adminStyles";
+import { PasswordField } from "../components/AuthFields";
+import FeedbackMessage from "../components/FeedbackMessage";
+import { formatDateTime } from "../utils/dateTime";
 
 type ProfileTab = "personal" | "password" | "push" | "notifications" | "devices";
 
-function ProfileSection({ title, headingId, badge, children, sectionId, desktop, active }: {
+function ProfileSection({ title, headingId, badge, children, sectionId, desktop, active, requestedTab, onSelect }: {
   title: string;
   headingId?: string;
   badge?: ReactNode;
@@ -20,8 +25,10 @@ function ProfileSection({ title, headingId, badge, children, sectionId, desktop,
   sectionId: ProfileTab;
   desktop: boolean;
   active: boolean;
+  requestedTab: ProfileTab | null;
+  onSelect: (id: ProfileTab | null) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const expanded = requestedTab === sectionId;
   return (
     <div
       id={`profile-panel-${sectionId}`}
@@ -34,9 +41,11 @@ function ProfileSection({ title, headingId, badge, children, sectionId, desktop,
       <details
         className={desktop ? "group" : "group rounded-xl border border-gray-200 dark:border-gray-700"}
         open={desktop || expanded}
-        onToggle={event => { if (!desktop) setExpanded(event.currentTarget.open); }}
       >
-        <summary hidden={desktop} className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-blue-500 dark:hover:bg-gray-800">
+        <summary hidden={desktop} onClick={event => {
+          event.preventDefault();
+          onSelect(expanded ? null : sectionId);
+        }} className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-blue-500 dark:hover:bg-gray-800">
           <h2 id={desktop ? undefined : headingId} className="text-base font-bold">{title}</h2>
           <span className="flex shrink-0 items-center gap-3">
             {badge}
@@ -100,6 +109,7 @@ const ProfilePage = () => {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [message, setMessage] = useState("");
+  const [isProfileError, setIsProfileError] = useState(false);
   const [passwordMessage, setPasswordMessage] = useState("");
   const [showMessage, setShowMessage] = useState(false);
   const [showPasswordMessage, setShowPasswordMessage] = useState(false);
@@ -113,7 +123,7 @@ const ProfilePage = () => {
   const [sessionsStatus, setSessionsStatus] = useState<"loading" | "ready" | "error">("loading");
   const [pushState, setPushState] = useState<PushBrowserState>("checking");
   const desktop = useDesktopLayout();
-  const [activeTab, setActiveTab] = useState<ProfileTab>("personal");
+  const [sectionParam, setActiveTab] = useSectionParam();
   const sessionsRequest = useRef(0);
 
   const emailInputRef = useRef<HTMLInputElement | null>(null);
@@ -125,7 +135,9 @@ const ProfilePage = () => {
     { id: "devices", title: "Dispositivi connessi", badge: <DeviceCountBadge status={sessionsStatus} sessions={deviceSessions} /> },
   ] satisfies { id: ProfileTab; title: string; badge: ReactNode }[])
     .filter(tab => tab.id !== "push" || user?.role?.name !== "viewer");
-  const selectedTab = tabs.some(tab => tab.id === activeTab) ? activeTab : "personal";
+  const requestedTab = tabs.find(tab => tab.id === sectionParam)?.id ?? null;
+  const selectedTab = requestedTab ?? "personal";
+  const sectionProps = { desktop, requestedTab, onSelect: setActiveTab };
 
   function navigateTabs(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let next: number;
@@ -155,6 +167,8 @@ const ProfilePage = () => {
       })
       .catch(() => {
         setMessage("Errore nel recupero delle informazioni utente.");
+        setIsProfileError(true);
+        setShowMessage(true);
       });
   }, []);
 
@@ -207,6 +221,7 @@ const ProfilePage = () => {
     try {
       await updateMe(email, '');
       setMessage("Dati anagrafici aggiornati con successo.");
+      setIsProfileError(false);
       setShowMessage(true);
       setMessageCountdown(5);
       const countdownInterval = setInterval(() => {
@@ -230,6 +245,7 @@ const ProfilePage = () => {
       setEditEmail(false);
     } catch {
       setMessage("Errore nell'aggiornamento dei dati anagrafici.");
+      setIsProfileError(true);
       setShowMessage(true);
       setMessageCountdown(5);
       const countdownInterval = setInterval(() => {
@@ -356,10 +372,11 @@ const ProfilePage = () => {
   };
 
   return (
-    <div className="w-full min-w-0 max-w-md mx-auto mt-4 p-4 bg-white dark:bg-gray-900 dark:text-white shadow-md rounded space-y-3 md:max-w-full md:mx-0 md:mt-0 md:shadow-none md:rounded-none">
-      <Link to={returnPath} className="inline-flex min-h-11 items-center rounded-xl bg-gray-100 px-4 font-medium text-blue-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-blue-300 dark:hover:bg-gray-700">
+    <div className="mx-auto w-full min-w-0 max-w-md space-y-3 px-4 py-6 dark:text-white md:mx-0 md:max-w-full">
+      <Link to={returnPath} className={adminButton.secondary}>
         ← Torna indietro
       </Link>
+      <h1 className="text-2xl font-bold">Profilo</h1>
       {desktop && (
         <div role="tablist" aria-label="Sezioni profilo" className="sticky top-0 z-10 mb-4 flex flex-wrap gap-2 border-b border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
           {tabs.map((tab, index) => (
@@ -384,13 +401,15 @@ const ProfilePage = () => {
           ))}
         </div>
       )}
-      <ProfileSection title="Dati Anagrafici" sectionId="personal" desktop={desktop} active={selectedTab === "personal"}>
+      <ProfileSection {...sectionProps} title="Dati Anagrafici" sectionId="personal" active={selectedTab === "personal"}>
         <form onSubmit={handleProfileSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-100">Email</label>
+            <label htmlFor={editEmail ? "profile-email" : undefined} className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-100">Email</label>
             {!editEmail ? (
-              <p
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded cursor-pointer text-gray-600 bg-gray-100 dark:bg-gray-600 dark:text-gray-100"
+              <button
+                type="button"
+                aria-label="Modifica email"
+                className={`${adminButton.secondary} w-full justify-start text-left`}
                 onClick={() => {
                   setEditEmail(true);
                   setTimeout(() => {
@@ -399,61 +418,37 @@ const ProfilePage = () => {
                 }}
               >
                 {maskedEmail || "Nessuna email fornita"}
-              </p>
+              </button>
             ) : (
               <input
+                id="profile-email"
                 ref={emailInputRef}
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded"
+                className={adminControl}
               />
             )}
           </div>
           <button
             type="submit"
             disabled={!editEmail}
-            className={`w-full text-white py-2 px-4 rounded ${
-              editEmail ? 'bg-blue-600 hover:bg-blue-700' : 'bg-gray-400 cursor-not-allowed'
-            }`}
+            className={`${adminButton.primary} w-full`}
           >
             Salva Dati
           </button>
         </form>
         {message && showMessage && (
-          <p
-            className="mt-4 text-sm text-center transition-opacity duration-1000 text-green-600"
-            style={{ opacity: messageCountdown / 5 }}
-          >
-            {message} (chiude tra {messageCountdown}s)
-          </p>
+          <FeedbackMessage type={isProfileError ? "error" : "success"}>
+            {message}{!isProfileError && ` (chiude tra ${messageCountdown}s)`}
+          </FeedbackMessage>
         )}
       </ProfileSection>
 
-      <ProfileSection title="Cambia Password" sectionId="password" desktop={desktop} active={selectedTab === "password"}>
+      <ProfileSection {...sectionProps} title="Cambia Password" sectionId="password" active={selectedTab === "password"}>
         <form onSubmit={handlePasswordSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-100">Nuova Password</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded"
-              autoComplete="new-password"
-              autoCapitalize="off"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-100">Ripeti Password</label>
-            <input
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded"
-              autoComplete="new-password"
-              autoCapitalize="off"
-            />
-          </div>
+          <PasswordField id="profile-password" label="Nuova password" value={password} onChange={setPassword} autoComplete="new-password" />
+          <PasswordField id="profile-confirm-password" label="Ripeti password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" />
           {(password || confirmPassword) && (
             <div>
               {password === confirmPassword ? (
@@ -466,39 +461,29 @@ const ProfilePage = () => {
           <button
             type="submit"
             disabled={!!((password || confirmPassword) && password !== confirmPassword) || (password == '' && confirmPassword == '')}
-            className={`w-full  text-white py-2 px-4 rounded  ${
-              ((password || confirmPassword) && password !== confirmPassword) ||
-              (password == '' && confirmPassword == '')
-                ? 'bg-gray-400 cursor-not-allowed'
-                : 'bg-blue-600 hover:bg-blue-700'
-            }`}
+            className={`${adminButton.primary} w-full`}
           >
             Salva Password
           </button>
         </form>
         {passwordMessage && showPasswordMessage && (
-          <p
-            className={`mt-4 text-sm text-center transition-opacity duration-1000 ${
-              isPasswordError ? "text-red-600" : "text-green-600"
-            }`}
-            style={{ opacity: passwordCountdown / (isPasswordError ? 10 : 5) }}
-          >
+          <FeedbackMessage type={isPasswordError ? "error" : "success"}>
             {passwordMessage} (chiude tra {passwordCountdown}s)
-          </p>
+          </FeedbackMessage>
         )}
       </ProfileSection>
 
       {user?.role?.name === "viewer"
-        ? <ProfileSection title="Preferenze notifiche" sectionId="notifications" desktop={desktop} active={selectedTab === "notifications"}><p className="text-sm">Le notifiche delle modifiche sono riservate a chi può modificare inventari e liste. Gli utenti con sola lettura non le ricevono.</p></ProfileSection>
+        ? <ProfileSection {...sectionProps} title="Preferenze notifiche" sectionId="notifications" active={selectedTab === "notifications"}><p className="text-sm">Le notifiche delle modifiche sono riservate a chi può modificare inventari e liste. Gli utenti con sola lettura non le ricevono.</p></ProfileSection>
         : <>
-            <ProfileSection title="Attivazione notifiche push" sectionId="push" desktop={desktop} active={selectedTab === "push"} headingId="profile-push-heading" badge={<PushStatusBadge state={pushState} />}><PushNotificationsPanel state={pushState} setState={setPushState} /></ProfileSection>
-            <ProfileSection title="Preferenze notifiche" sectionId="notifications" desktop={desktop} active={selectedTab === "notifications"} headingId="notification-preferences-heading"><NotificationPreferences /></ProfileSection>
+            <ProfileSection {...sectionProps} title="Attivazione notifiche push" sectionId="push" active={selectedTab === "push"} headingId="profile-push-heading" badge={<PushStatusBadge state={pushState} />}><PushNotificationsPanel state={pushState} setState={setPushState} /></ProfileSection>
+            <ProfileSection {...sectionProps} title="Preferenze notifiche" sectionId="notifications" active={selectedTab === "notifications"} headingId="notification-preferences-heading"><NotificationPreferences /></ProfileSection>
           </>}
 
-      <ProfileSection title="Dispositivi connessi" sectionId="devices" desktop={desktop} active={selectedTab === "devices"} headingId="profile-devices-heading" badge={<DeviceCountBadge status={sessionsStatus} sessions={deviceSessions} />}>
+      <ProfileSection {...sectionProps} title="Dispositivi connessi" sectionId="devices" active={selectedTab === "devices"} headingId="profile-devices-heading" badge={<DeviceCountBadge status={sessionsStatus} sessions={deviceSessions} />}>
         <p className="mb-2 text-sm">Elimina subito solo le tue sessioni scadute o disconnesse, senza disconnettere i dispositivi attivi.</p>
         <button type="button" onClick={handleCleanupSessions} disabled={sessionsBusy}
-          className="mb-3 min-h-11 rounded border px-3 py-2 text-sm disabled:opacity-50">
+          className={`${adminButton.secondary} mb-3`}>
           {sessionsBusy ? "Operazione in corso..." : "Pulisci sessioni scadute / disconnesse"}
         </button>
         {sessionNotice && <p role="status" className="mb-3 text-sm">{sessionNotice}</p>}
@@ -506,7 +491,7 @@ const ProfilePage = () => {
         {sessionsStatus === "error" && (
           <div className="mb-3 text-sm">
             <p role="alert" className="text-red-600">Errore nel recupero dei dispositivi.</p>
-            <button type="button" onClick={() => void refreshSessions()} className="min-h-11 rounded border px-3">Riprova</button>
+            <button type="button" onClick={() => void refreshSessions()} className={adminButton.secondary}>Riprova</button>
           </div>
         )}
         {sessionsStatus === "loading" ? (
@@ -520,15 +505,15 @@ const ProfilePage = () => {
               const isExpired = session.is_expired;
               const isRevoked = Boolean(session.revoked_at);
               return (
-                <li key={session.id} className="rounded border border-gray-300 p-3 dark:border-gray-700 [overflow-wrap:anywhere]">
+                <li key={session.id} className="rounded-xl border border-gray-300 p-3 dark:border-gray-700 [overflow-wrap:anywhere]">
                   <p className="font-medium">
                     {[session.device_type, session.browser, session.operating_system].filter(Boolean).join(" · ")}
                   </p>
                   <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                    Accesso: {new Date(session.created_at).toLocaleString()}
+                    Accesso: {formatDateTime(session.created_at)}
                   </p>
                   <p className="text-sm text-gray-600 dark:text-gray-300">
-                    Valida fino al: {new Date(session.expires_at).toLocaleString()}
+                    Valida fino al: {formatDateTime(session.expires_at)}
                   </p>
                   {(session.region || session.language || session.timezone) && (
                     <p className="text-sm text-gray-600 dark:text-gray-300">
@@ -544,7 +529,7 @@ const ProfilePage = () => {
                       type="button"
                       onClick={() => handleRevokeSession(session)}
                       disabled={sessionsBusy}
-                      className="mt-2 min-h-11 rounded bg-red-600 px-3 py-1 text-sm text-white hover:bg-red-700 disabled:opacity-50"
+                      className={`${adminButton.dangerSolid} mt-2`}
                     >
                       Disconnetti dispositivo
                     </button>

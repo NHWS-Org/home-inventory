@@ -19,7 +19,7 @@ for (const [key, value] of Object.entries({
   Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 }
 const { createRoot } = await import('react-dom/client');
-const { MemoryRouter, Routes, Route, useLocation } = await import('react-router-dom');
+const { MemoryRouter, Routes, Route, useLocation, useNavigate } = await import('react-router-dom');
 const layoutListeners = new Set();
 window.matchMedia = query => ({
   get matches() {
@@ -37,6 +37,7 @@ const { default: GenericListPage } = await server.ssrLoadModule('/src/pages/Gene
 const { default: GenericDetailPage, SwipeableItemRow } = await server.ssrLoadModule('/src/pages/GenericDetailPage.tsx');
 const { default: MobileItemFilters } = await server.ssrLoadModule('/src/components/MobileItemFilters.tsx');
 const { default: GlobalBarcodeScan } = await server.ssrLoadModule('/src/components/GlobalBarcodeScan.tsx');
+const { default: ContainerNavigation } = await server.ssrLoadModule('/src/components/ContainerNavigation.tsx');
 const { InventoryPickerDialog } = await server.ssrLoadModule('/src/components/AssignmentDialogs.tsx');
 const { AuthContext } = await server.ssrLoadModule('/src/auth-context.tsx');
 const { api } = await server.ssrLoadModule('/src/api.ts');
@@ -54,6 +55,290 @@ after(async () => {
 function Location() {
   return createElement('output', { 'aria-label': 'Destinazione' }, useLocation().pathname);
 }
+
+function NavigationProbe() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return createElement('div', null,
+    createElement('output', { 'aria-label': 'Percorso completo' }, location.pathname + location.search),
+    createElement('button', { onClick: () => navigate(-1) }, 'Indietro browser'),
+    createElement('button', { onClick: () => navigate(1) }, 'Avanti browser'));
+}
+
+test('container navigation preserves the displayed order and filter across neighbors and browser history', async () => {
+  const adapter = api.defaults.adapter;
+  const width = window.innerWidth;
+  const savedStorage = { ...localStorage };
+  try {
+    for (const [path, prefix] of [['inventories', 'inventory'], ['checklists', 'checklist']]) {
+      for (const [sortBy, order, expected] of [
+        ['name', 'asc', [2, 1, 3]], ['date', 'desc', [3, 1, 2]],
+        ['created', 'asc', [2, 3, 1]], ['item_count', 'desc', [3, 2, 1]],
+      ]) {
+        window.innerWidth = 1440;
+        localStorage.setItem(`${prefix}_sortBy`, sortBy);
+        localStorage.setItem(`${prefix}_sortOrder`, order);
+        const containers = [
+          { id: 1, name: 'Bravo', item_count: 1, data_ins: '2026-03-01', data_mod: '2026-02-01' },
+          { id: 2, name: 'Alfa', item_count: 2, data_ins: '2026-01-01', data_mod: '2026-01-01' },
+          { id: 3, name: 'Charlie', item_count: 3, data_ins: '2026-02-01', data_mod: '2026-03-01' },
+        ].map(value => ({ ...value, owner: { username: 'admin' }, version_num: 1 }));
+        const requests = [];
+        api.defaults.adapter = async config => {
+          requests.push(config);
+          const current = containers.find(container => config.url === `/${prefix}/${container.id}`);
+          const data = config.url === `/${prefix}/` ? containers
+            : current ?? (config.url.startsWith(`/${prefix}/item/`)
+              ? [{ id: 90, inventory_id: Number(config.url.split('/')[3]), name: `Latte ${config.url}`, quantity: 1, version_num: 1, data_mod: '2026-01-01' }]
+              : []);
+          return { config, data, status: 200, statusText: 'OK', headers: {} };
+        };
+        await act(async () => root.render(createElement(MemoryRouter, {
+          key: `${path}-${sortBy}`, initialEntries: [`/${path}?filtro=Latte`],
+        }, createElement(AuthContext.Provider, { value: { user: { username: 'admin', role: { name: 'admin' } } } },
+          createElement('div', { 'data-page-scroll': true },
+            createElement(Routes, null,
+              createElement(Route, { path: `/${path}`, element: createElement(GenericListPage) }),
+              createElement(Route, { path: `/${path}/:id`, element: createElement(GenericDetailPage) })),
+            createElement(NavigationProbe))))));
+        const cards = [...document.querySelectorAll('li h2')];
+        assert.deepEqual(cards.map(card => containers.find(container => container.name === card.textContent).id), expected);
+        await act(async () => cards[1].closest('li').click());
+        const currentPath = () => document.querySelector('output[aria-label="Percorso completo"]').textContent;
+        assert.equal(currentPath(), `/${path}/${expected[1]}?filtro=Latte`);
+        const nav = () => document.querySelector(`nav[aria-label="Scorri ${path === 'inventories' ? 'inventari' : 'liste'}"]`);
+        assert.equal(nav().querySelector('span.tabular-nums').textContent, '2/3');
+        const previous = containers.find(container => container.id === expected[0]);
+        const next = containers.find(container => container.id === expected[2]);
+        assert.equal(nav().querySelector('a').getAttribute('aria-label'), `Precedente: ${previous.name}`);
+        const nextLink = nav().querySelectorAll('a')[1];
+        assert.equal(nextLink.getAttribute('aria-label'), `Successivo: ${next.name}`);
+        await act(async () => nextLink.click());
+        assert.equal(currentPath(), `/${path}/${expected[2]}?filtro=Latte`);
+        assert.equal(document.querySelector('input[aria-label="Ricerca libera"]').value, 'Latte');
+        assert.equal(nav().querySelector('button[aria-label="Successivo"]').disabled, true);
+        const back = [...document.querySelectorAll('button')].find(button => button.textContent === 'Indietro browser');
+        await act(async () => back.click());
+        assert.equal(currentPath(), `/${path}/${expected[1]}?filtro=Latte`);
+        await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'Avanti browser').click());
+        assert.equal(currentPath(), `/${path}/${expected[2]}?filtro=Latte`);
+        await act(async () => back.click());
+        await act(async () => nav().querySelector('a').click());
+        assert.equal(currentPath(), `/${path}/${expected[0]}?filtro=Latte`);
+        assert.equal(nav().querySelector('button[aria-label="Precedente"]').disabled, true);
+        assert.equal(requests.filter(config => config.url === `/${prefix}/`).length, 1);
+        assert.equal(requests[0].params.filtro, 'Latte');
+        assert.ok(document.querySelector('a').getAttribute('href').includes('filtro=Latte'));
+        const otherPrefix = prefix === 'inventory' ? 'checklist' : 'inventory';
+        assert.equal(requests.some(config => config.url.startsWith(`/${otherPrefix}/`)), false);
+      }
+    }
+  } finally {
+    await act(async () => root.render(null));
+    api.defaults.adapter = adapter;
+    window.innerWidth = width;
+    localStorage.clear();
+    for (const [key, value] of Object.entries(savedStorage)) localStorage.setItem(key, value);
+  }
+});
+
+test('detail searches narrow navigation from eleven containers to three and persist across links, history and direct loads', async () => {
+  const adapter = api.defaults.adapter;
+  const savedStorage = { ...localStorage };
+  try {
+    for (const [path, prefix] of [['inventories', 'inventory'], ['checklists', 'checklist']]) {
+      localStorage.setItem(`${prefix}_sortBy`, 'name');
+      localStorage.setItem(`${prefix}_sortOrder`, 'desc');
+      const containers = Array.from({ length: 11 }, (_, i) => ({
+        id: i + 1, name: `Contenitore ${String(11 - i).padStart(2, '0')}`,
+        item_count: 2, data_ins: '2026-01-01', data_mod: '2026-01-01',
+        owner: { username: 'admin' }, version_num: 1,
+      }));
+      const matching = containers.filter(container => [1, 5, 9].includes(container.id));
+      const requests = [];
+      api.defaults.adapter = async config => {
+        requests.push(config);
+        const current = containers.find(container => config.url === `/${prefix}/${container.id}`);
+        const data = config.url === `/${prefix}/` ? config.params.filtro ? matching : containers
+          : current ?? (config.url.startsWith(`/${prefix}/item/`) ? [
+            { id: 90, name: 'Pane', quantity: 0, priority: 0, version_num: 1, data_mod: '2026-01-01' },
+            { id: 91, name: 'Zucchero', quantity: 0, priority: 0, version_num: 1, data_mod: '2026-01-01' },
+          ] : []);
+        return { config, data, status: 200, statusText: 'OK', headers: {} };
+      };
+      const mount = async (entry, key, role = 'admin') => act(async () => root.render(createElement(MemoryRouter, {
+        key: `${path}-${key}`, initialEntries: [entry],
+      }, createElement(AuthContext.Provider, { value: { user: { username: 'admin', role: { name: role } } } },
+        createElement(Routes, null, createElement(Route, { path: `/${path}/:id`, element: createElement(GenericDetailPage) })),
+        createElement(NavigationProbe)))));
+      await mount({
+        pathname: `/${path}/1`,
+        state: { containerNavigation: { basePath: path, filter: '', containers } },
+      }, 'from-list');
+      const nav = () => document.querySelector('nav');
+      const counter = () => nav().querySelector('.tabular-nums').textContent;
+      const currentPath = () => document.querySelector('output').textContent;
+      assert.equal(counter(), '1/11');
+      await act(async () => {
+        const search = document.querySelector('input[aria-label="Ricerca libera"]');
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(search, 'pane');
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      assert.equal(counter(), '1/3');
+      assert.equal(currentPath(), `/${path}/1?filtro=pane`);
+      assert.ok(requests.some(config => config.url === `/${prefix}/` && config.params.filtro === 'pane'));
+      assert.equal(nav().querySelector('a').getAttribute('href'), `/${path}/5?filtro=pane`);
+      assert.equal(document.querySelector(`a[href="/${path}?filtro=pane"]`) !== null, true);
+      for (const [id, position] of [[5, '2/3'], [9, '3/3']]) {
+        await act(async () => nav().querySelector('a[aria-label^="Successivo"]').click());
+        assert.equal(currentPath(), `/${path}/${id}?filtro=pane`);
+        assert.equal(counter(), position);
+        assert.equal(document.querySelector('input[aria-label="Ricerca libera"]').value, 'pane');
+        assert.equal(document.querySelectorAll('li').length, 1);
+        assert.match(document.querySelector('li').textContent, /Pane/);
+      }
+      await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'Indietro browser').click());
+      assert.equal(currentPath(), `/${path}/5?filtro=pane`);
+      assert.equal(counter(), '2/3');
+      await act(async () => nav().querySelector('a[aria-label^="Precedente"]').click());
+      assert.equal(currentPath(), `/${path}/1?filtro=pane`);
+      assert.equal(counter(), '1/3');
+      await act(async () => document.querySelector('button[aria-label="Cancella ricerca"]').click());
+      assert.equal(currentPath(), `/${path}/1`);
+      assert.equal(counter(), '1/11');
+      assert.equal(nav().querySelector('a').getAttribute('href'), `/${path}/2`);
+      await mount(`/${path}/5?filtro=pane`, 'direct');
+      assert.equal(counter(), '2/3');
+      assert.equal(document.querySelector('input[aria-label="Ricerca libera"]').value, 'pane');
+      assert.equal(nav().querySelector('a[aria-label^="Successivo"]').getAttribute('href'), `/${path}/9?filtro=pane`);
+      await act(async () => document.querySelector('button[aria-label="Filtri e ordinamento"]').click());
+      await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'Azzera filtri').click());
+      assert.equal(currentPath(), `/${path}/5`);
+      assert.equal(counter(), '5/11');
+      await mount(`/${path}/5?item=90`, 'viewer-item', 'viewer');
+      assert.equal(document.querySelector('input[aria-label="Ricerca libera"]').value, 'Pane');
+      await act(async () => {
+        const search = document.querySelector('input[aria-label="Ricerca libera"]');
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(search, 'pane');
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      assert.equal(currentPath(), `/${path}/5?filtro=pane`);
+      assert.equal(document.querySelector('input[aria-label="Ricerca libera"]').value, 'pane');
+      assert.equal(counter(), '2/3');
+    }
+  } finally {
+    await act(async () => root.render(null));
+    api.defaults.adapter = adapter;
+    localStorage.clear();
+    for (const [key, value] of Object.entries(savedStorage)) localStorage.setItem(key, value);
+  }
+});
+
+test('navigation ignores obsolete search responses, reports failures and handles zero or one matching container', async () => {
+  const adapter = api.defaults.adapter;
+  const containers = [1, 2, 3].map(id => ({
+    id, name: `Contenitore ${id}`, item_count: 1, data_ins: '2026-01-01', data_mod: '2026-01-01',
+  }));
+  let resolveOld;
+  let fail = true;
+  function SearchNavigation() {
+    const [search, setSearch] = useState('');
+    const location = useLocation();
+    return createElement('div', null,
+      createElement('input', { 'aria-label': 'Ricerca libera', value: search, onChange: event => setSearch(event.target.value) }),
+      createElement(ContainerNavigation, { basePath: 'inventories', currentId: Number(location.pathname.split('/').pop()), search }));
+  }
+  const search = async value => act(async () => {
+    const input = document.querySelector('input');
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  try {
+    api.defaults.adapter = async config => {
+      const query = config.params.filtro;
+      if (query === 'pa') await new Promise(resolve => { resolveOld = resolve; });
+      if (query === 'errore' && fail) throw new Error('network error');
+      const data = query === 'pane' || query === 'errore' ? [containers[0], containers[2]]
+        : query === 'solo' ? [containers[2]] : [];
+      return { config, data, status: 200, statusText: 'OK', headers: {} };
+    };
+    await act(async () => root.render(createElement(MemoryRouter, {
+      key: 'navigation-search-races', initialEntries: [{
+        pathname: '/inventories/1', state: { containerNavigation: { basePath: 'inventories', filter: '', containers } },
+      }],
+    }, createElement(SearchNavigation))));
+    await search('pa');
+    assert.equal(document.querySelector('nav'), null);
+    assert.match(document.querySelector('[role="status"]').textContent, /Caricamento/);
+    await search('pane');
+    assert.equal(document.querySelector('.tabular-nums').textContent, '1/2');
+    await act(async () => resolveOld());
+    assert.equal(document.querySelector('.tabular-nums').textContent, '1/2');
+    await search('errore');
+    assert.equal(document.querySelector('nav'), null);
+    assert.match(document.querySelector('[role="alert"]').textContent, /Navigazione non disponibile/);
+    fail = false;
+    await act(async () => document.querySelector('button').click());
+    assert.equal(document.querySelector('.tabular-nums').textContent, '1/2');
+    await search('solo');
+    assert.equal(document.querySelector('.tabular-nums').textContent, '0/1');
+    assert.equal(document.querySelector('a').getAttribute('href'), '/inventories/3?filtro=solo');
+    await act(async () => document.querySelector('a').click());
+    assert.equal(document.querySelector('.tabular-nums').textContent, '1/1');
+    assert.equal(document.querySelectorAll('nav button:disabled').length, 2);
+    await search('assente');
+    assert.equal(document.querySelector('nav'), null);
+    assert.match(document.querySelector('[role="status"]').textContent, /Nessun contenitore corrisponde/);
+  } finally {
+    await act(async () => root.render(null));
+    api.defaults.adapter = adapter;
+  }
+});
+
+test('direct item links recover container order, report navigation failures and reset editors on container changes', async () => {
+  const adapter = api.defaults.adapter;
+  const oldSort = localStorage.getItem('inventory_sortBy');
+  const oldOrder = localStorage.getItem('inventory_sortOrder');
+  let fail = true;
+  let detailFail = false;
+  const containers = [
+    { id: 1, name: 'Alfa', owner: { username: 'admin' }, data_mod: '2026-01-01', version_num: 1 },
+    { id: 2, name: 'Bravo', owner: { username: 'admin' }, data_mod: '2026-01-01', version_num: 1 },
+  ];
+  try {
+    localStorage.setItem('inventory_sortBy', 'name');
+    localStorage.setItem('inventory_sortOrder', 'desc');
+    api.defaults.adapter = async config => {
+      if (config.url === '/inventory/' && fail || config.url === '/inventory/2' && detailFail) throw new Error('network error');
+      const current = containers.find(container => config.url === `/inventory/${container.id}`);
+      return { config, status: 200, statusText: 'OK', headers: {}, data: config.url === '/inventory/' ? containers : current ?? [] };
+    };
+    await act(async () => root.render(createElement(MemoryRouter, { key: 'direct-navigation', initialEntries: ['/inventories/1?item=999'] },
+      createElement(AuthContext.Provider, { value: { user: { role: { name: 'admin' } } } },
+        createElement(Routes, null, createElement(Route, { path: '/inventories/:id', element: createElement(GenericDetailPage) })),
+        createElement(NavigationProbe)))));
+    assert.match(document.querySelector('[role="alert"]').textContent, /Navigazione non disponibile/);
+    fail = false;
+    await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'Riprova').click());
+    const nav = document.querySelector('nav[aria-label="Scorri inventari"]');
+    assert.equal(nav.querySelector('a').getAttribute('aria-label'), 'Precedente: Bravo');
+    await act(async () => document.querySelector('button[aria-label="Aggiungi item"]').click());
+    assert.ok(document.querySelector('[role="dialog"]'));
+    detailFail = true;
+    await act(async () => nav.querySelector('a').click());
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.equal(document.querySelector('output').textContent, '/inventories/2');
+    assert.match(document.querySelector('[role="alert"]').textContent, /Impossibile caricare il contenitore/);
+    detailFail = false;
+    await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'Riprova').click());
+    assert.match(document.querySelector('h2').textContent, /Bravo/);
+  } finally {
+    await act(async () => root.render(null));
+    api.defaults.adapter = adapter;
+    if (oldSort === null) localStorage.removeItem('inventory_sortBy'); else localStorage.setItem('inventory_sortBy', oldSort);
+    if (oldOrder === null) localStorage.removeItem('inventory_sortOrder'); else localStorage.setItem('inventory_sortOrder', oldOrder);
+  }
+});
 
 test('an unknown barcode can be linked to an existing item', async () => {
   const adapter = api.defaults.adapter;
@@ -336,11 +621,13 @@ test('back to top scrolls the page container to zero, including filters, on mobi
             scroller.scrollTo = options => { calls.push(options); scroller.scrollTop = options.top; };
             const button = scroller.querySelector('button[aria-label="Torna in cima alla pagina"]');
             assert.ok(button, `${viewport} ${path} ${detail} ${role}`);
-            assert.ok(scroller.querySelector('input[placeholder*="Filtra"], input[aria-label="Ricerca libera"]'));
+            const search = scroller.querySelector('input[placeholder*="Filtra"], input[aria-label="Ricerca libera"]');
+            assert.ok(search);
+            assert.ok(search.closest('.sticky'), `Search must remain sticky: ${viewport} ${path} ${detail} ${role}`);
             await act(async () => button.click());
             assert.deepEqual(calls, [{ top: 0, behavior: 'smooth' }]);
             assert.equal(scroller.scrollTop, 0);
-            if (!detail && viewport < 1280) {
+            if (!detail) {
               assert.equal(scroller.querySelectorAll('select').length, 0);
               await act(async () => scroller.querySelector('button[aria-haspopup="dialog"]').click());
               const dialog = document.querySelector('[role="dialog"]');
@@ -357,6 +644,17 @@ test('back to top scrolls the page container to zero, including filters, on mobi
               const version = [...scroller.querySelectorAll('p span')].find(node => node.textContent === '· v1' && node.parentElement.textContent.includes('Data modifica:'));
               assert.ok(version, 'The container version must follow the modification date');
               assert.equal(version.parentElement.lastElementChild, version);
+              if (viewport === 1280) {
+                assert.equal(scroller.querySelectorAll('select').length, 0);
+                await act(async () => scroller.querySelector('button[aria-haspopup="dialog"]').click());
+                const dialog = document.querySelector('[role="dialog"]');
+                assert.match(dialog.textContent, /Barcode/);
+                assert.match(dialog.textContent, /Filtro salvato/);
+                assert.equal(dialog.textContent.includes('Prima alta'), path === 'checklists');
+                const sort = dialog.querySelector('select');
+                assert.deepEqual([...sort.options].map(option => option.value), path === 'checklists' ? ['name', 'date'] : ['name', 'date', 'quantity']);
+                await act(async () => document.querySelector('button[aria-label="Chiudi filtri"]').click());
+              }
               if (viewport >= 768) {
                 assert.ok(button.closest('.fixed'), 'Desktop actions must stay fixed while the content scrolls');
               }
@@ -386,13 +684,13 @@ test('back to top scrolls the page container to zero, including filters, on mobi
                 window.innerWidth = otherWidth;
                 for (const listener of layoutListeners) listener();
               });
-              assert.equal(!!scroller.querySelector('input[aria-label="Ricerca libera"]'), otherWidth < 1280);
+              assert.ok(scroller.querySelector('input[aria-label="Ricerca libera"]'));
               assert.equal(requests.filter(url => /^\/(?:inventory|checklist)\//.test(url)).length, 0, `Resizing must not reload inventory data: ${requests}`);
               await act(async () => {
                 window.innerWidth = viewport;
                 for (const listener of layoutListeners) listener();
               });
-              assert.equal(!!scroller.querySelector('input[aria-label="Ricerca libera"]'), viewport < 1280);
+              assert.ok(scroller.querySelector('input[aria-label="Ricerca libera"]'));
               api.defaults.adapter = adapter;
             }
           }
@@ -444,6 +742,311 @@ for (const path of ['inventories', 'checklists']) {
     assert.match(editHeading.closest('li').querySelector('p').textContent, /Ultima modifica: .* · v3$/);
   });
 }
+
+test('bulk container deletion confirms and preserves items when deletion partly fails', async t => {
+  const adapter = api.defaults.adapter;
+  const requests = [];
+  try {
+    api.defaults.adapter = async config => {
+      requests.push(config);
+      if (config.method === 'delete' && config.url.endsWith('/2')) throw new Error('network error');
+      return { config, status: 200, statusText: 'OK', headers: {}, data: [
+        { id: 1, name: 'Uno', version_num: 1, owner: { username: 'admin' }, item_count: 0, data_ins: '2026-01-01', data_mod: '2026-01-01' },
+        { id: 2, name: 'Due', version_num: 1, owner: { username: 'admin' }, item_count: 0, data_ins: '2026-01-01', data_mod: '2026-01-01' },
+      ] };
+    };
+    await act(async () => root.render(createElement(MemoryRouter, { key: 'bulk-delete', initialEntries: ['/inventories'] },
+      createElement(AuthContext.Provider, { value: { user: { role: { name: 'admin' } } } }, createElement(GenericListPage)))));
+    await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === '✏️Modifica').click());
+    await act(async () => {
+      for (const heading of document.querySelectorAll('li h2')) heading.closest('li').click();
+    });
+    await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent.trim() === '🗑️ Elimina').click());
+    let dialog = document.querySelector('[role="dialog"]');
+    assert.match(dialog.textContent, /2 inventari vuoti/);
+    await act(async () => [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Annulla').click());
+    assert.equal(requests.some(req => req.method === 'delete'), false);
+    await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent.trim() === '🗑️ Elimina').click());
+    dialog = document.querySelector('[role="dialog"]');
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    await act(async () => [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Elimina').click());
+    assert.equal(requests.filter(req => req.method === 'delete').length, 2);
+    assert.equal(document.body.textContent.includes('Uno'), false);
+    assert.ok(document.body.textContent.includes('Due'));
+    assert.match(document.body.textContent, /Eliminazione interrotta/);
+    await act(async () => t.mock.timers.tick(10000));
+  } finally {
+    await act(async () => root.render(null));
+    api.defaults.adapter = adapter;
+  }
+});
+
+test('selected items use the same confirmation on mobile and desktop', async () => {
+  const adapter = api.defaults.adapter;
+  const width = window.innerWidth;
+  try {
+    for (const viewport of [390, 1440]) {
+      await act(async () => {
+        window.innerWidth = viewport;
+        for (const listener of layoutListeners) listener();
+      });
+      const requests = [];
+      const item = { id: 9, inventory_id: 1, name: 'Riso', quantity: 1, version_num: 1, data_mod: '2026-01-01' };
+      let deleted = false;
+      api.defaults.adapter = async config => {
+        requests.push(config);
+        if (config.method === 'delete') deleted = true;
+        const data = config.url === '/inventory/1'
+          ? { id: 1, name: 'Dispensa', owner: { username: 'admin' } }
+          : config.url === '/inventory/item/1/' ? deleted ? [] : [item] : [];
+        return { config, status: 200, statusText: 'OK', headers: {}, data };
+      };
+      await act(async () => root.render(createElement(MemoryRouter, { key: `delete-item-${viewport}`, initialEntries: ['/inventories/1'] },
+        createElement(AuthContext.Provider, { value: { user: { role: { name: 'admin' } } } },
+          createElement(Routes, null, createElement(Route, { path: '/inventories/:id', element: createElement(GenericDetailPage) }))))));
+      const click = async node => { assert.ok(node); await act(async () => node.click()); };
+      await click(viewport < 1280 ? document.querySelector('button[aria-label="Modifica item"]')
+        : [...document.querySelectorAll('button')].find(button => button.textContent === '✏️Modifica'));
+      const name = [...document.querySelectorAll('li span')].find(element => element.textContent === 'Riso');
+      await click(name.closest('li'));
+      if (viewport < 1280) await click(document.querySelector('button[aria-label="Altre azioni"]'));
+      const deleteButton = [...document.querySelectorAll('button')].find(button =>
+        viewport < 1280 ? button.textContent.includes('Elimina selezionati (1)') : button.textContent.includes('Elimina 1'));
+      await click(deleteButton);
+      let dialog = document.querySelector('[role="dialog"]');
+      assert.match(dialog.textContent, /1 oggetto selezionato/);
+      await click([...dialog.querySelectorAll('button')].find(button => button.textContent === 'Annulla'));
+      assert.equal(requests.some(req => req.method === 'delete'), false);
+      await click(deleteButton);
+      dialog = document.querySelector('[role="dialog"]');
+      await click([...dialog.querySelectorAll('button')].find(button => button.textContent === 'Elimina'));
+      assert.ok(requests.some(req => req.method === 'delete' && req.url === '/item/9'));
+      assert.equal(document.body.textContent.includes('Riso'), false);
+    }
+  } finally {
+    await act(async () => {
+      window.innerWidth = width;
+      for (const listener of layoutListeners) listener();
+    });
+    api.defaults.adapter = adapter;
+    await act(async () => root.render(null));
+  }
+});
+
+test('failed bulk item deletion keeps remaining items and reports partial progress', async () => {
+  const adapter = api.defaults.adapter;
+  const width = window.innerWidth;
+  try {
+    await act(async () => {
+      window.innerWidth = 390;
+      for (const listener of layoutListeners) listener();
+    });
+    const items = ['Riso', 'Pasta'].map((name, index) => ({
+      id: index + 1, inventory_id: 1, name, quantity: 1, version_num: 1, data_mod: '2026-01-01',
+    }));
+    api.defaults.adapter = async config => {
+      if (config.method === 'delete' && config.url === '/item/2') throw new Error('network error');
+      const data = config.url === '/inventory/1'
+        ? { id: 1, name: 'Dispensa', owner: { username: 'admin' } }
+        : config.url === '/inventory/item/1/' ? items : [];
+      return { config, status: 200, statusText: 'OK', headers: {}, data };
+    };
+    await act(async () => root.render(createElement(MemoryRouter, { key: 'delete-partial-items', initialEntries: ['/inventories/1'] },
+      createElement(AuthContext.Provider, { value: { user: { role: { name: 'admin' } } } },
+        createElement(Routes, null, createElement(Route, { path: '/inventories/:id', element: createElement(GenericDetailPage) }))))));
+    const click = async node => { assert.ok(node); await act(async () => node.click()); };
+    await click(document.querySelector('button[aria-label="Modifica item"]'));
+    for (const name of ['Riso', 'Pasta']) {
+      await click([...document.querySelectorAll('li span')].find(element => element.textContent === name).closest('li'));
+    }
+    await click(document.querySelector('button[aria-label="Altre azioni"]'));
+    await click([...document.querySelectorAll('button')].find(button => button.textContent.includes('Elimina selezionati (2)')));
+    const dialog = document.querySelector('[role="dialog"]');
+    await click([...dialog.querySelectorAll('button')].find(button => button.textContent === 'Elimina'));
+    assert.equal(document.body.textContent.includes('Riso'), false);
+    assert.equal(document.body.textContent.includes('Pasta'), true);
+    assert.match(document.querySelector('[role="alert"]').textContent, /1 oggetto eliminato/);
+  } finally {
+    await act(async () => {
+      window.innerWidth = width;
+      for (const listener of layoutListeners) listener();
+      root.render(null);
+    });
+    api.defaults.adapter = adapter;
+  }
+});
+
+test('CSV import/export uses the shared dialog and preserves the selected import mode', async () => {
+  const adapter = api.defaults.adapter;
+  const width = window.innerWidth;
+  try {
+    await act(async () => {
+      window.innerWidth = 1440;
+      for (const listener of layoutListeners) listener();
+    });
+    api.defaults.adapter = async config => ({
+      config, status: 200, statusText: 'OK', headers: {},
+      data: config.url === '/inventory/1' ? { id: 1, name: 'Dispensa', owner: { username: 'admin' } } : [],
+    });
+    await act(async () => root.render(createElement(MemoryRouter, { key: 'csv-dialog', initialEntries: ['/inventories/1'] },
+      createElement(AuthContext.Provider, { value: { user: { role: { name: 'admin' } } } },
+        createElement(Routes, null, createElement(Route, { path: '/inventories/:id', element: createElement(GenericDetailPage) }))))));
+    const click = async node => { assert.ok(node); await act(async () => node.click()); };
+    await click([...document.querySelectorAll('button')].find(button => button.textContent === '📤Import/Export'));
+    let dialog = document.querySelector('[role="dialog"]');
+    assert.match(dialog.textContent, /Importa \/ Esporta CSV/);
+    const select = [...dialog.querySelectorAll('label')].find(label => label.textContent.includes('Modalità importazione')).querySelector('select');
+    await act(async () => { select.value = 'replace'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    assert.equal(select.value, 'replace');
+    assert.ok([...dialog.querySelectorAll('label')].some(label => label.textContent.includes('Importa da file CSV') && label.querySelector('input[type="file"]')));
+    await click([...dialog.querySelectorAll('button')].find(button => button.textContent === 'Chiudi'));
+    await click([...document.querySelectorAll('button')].find(button => button.textContent === '📤Import/Export'));
+    dialog = document.querySelector('[role="dialog"]');
+    assert.equal(dialog.querySelector('select').value, 'replace');
+  } finally {
+    await act(async () => root.render(null));
+    await act(async () => {
+      window.innerWidth = width;
+      for (const listener of layoutListeners) listener();
+    });
+    api.defaults.adapter = adapter;
+  }
+});
+
+test('checklist item creation keeps its nested inventory picker and form state', async () => {
+  const adapter = api.defaults.adapter;
+  const width = window.innerWidth;
+  try {
+    await act(async () => { window.innerWidth = 390; for (const listener of layoutListeners) listener(); });
+    const requests = [];
+    api.defaults.adapter = async config => {
+      requests.push(config);
+      let data = [];
+      if (config.url === '/checklist/1') data = { id: 1, name: 'Spesa', owner: { username: 'admin' } };
+      if (config.url === '/inventory/') data = [{ id: 2, name: 'Dispensa' }];
+      if (config.url === '/inventory/item/2/') data = [{ id: 7, name: 'Riso', quantity: 3, inventory_id: 2 }];
+      if (config.url === '/item/' && config.method === 'post') data = { id: 10, name: 'Riso', inventory_id: 1, quantity: 0 };
+      return { config, status: 200, statusText: 'OK', headers: {}, data };
+    };
+    await act(async () => root.render(createElement(MemoryRouter, { key: 'checklist-item-editor', initialEntries: ['/checklists/1'] },
+      createElement(AuthContext.Provider, { value: { user: { role: { name: 'admin' } } } },
+        createElement(Routes, null, createElement(Route, { path: '/checklists/:id', element: createElement(GenericDetailPage) }))))));
+    const click = async node => { assert.ok(node); await act(async () => node.click()); };
+    await click(document.querySelector('button[aria-label="Aggiungi item"]'));
+    let editor = document.querySelector('[role="dialog"]');
+    assert.match(editor.textContent, /Nuovo oggetto/);
+    await click([...editor.querySelectorAll('button')].find(button => button.textContent.includes('Collega a un item')));
+    let dialogs = document.querySelectorAll('[role="dialog"]');
+    assert.equal(dialogs.length, 2);
+    assert.match(dialogs[1].textContent, /Scegli da inventario/);
+    await click([...dialogs[1].querySelectorAll('button')].find(button => button.textContent.includes('Riso')));
+    dialogs = document.querySelectorAll('[role="dialog"]');
+    await click([...dialogs[1].querySelectorAll('button')].find(button => button.textContent === 'Conferma'));
+    editor = document.querySelector('[role="dialog"]');
+    assert.equal(editor.querySelector('input[type="text"]').value, 'Riso');
+    assert.match(editor.textContent, /×1 · Riso/);
+    await click(editor.querySelector('input[type="checkbox"]'));
+    await act(async () => {
+      const priority = editor.querySelector('#new-item-priority');
+      priority.value = '2';
+      priority.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await click([...editor.querySelectorAll('button')].find(button => button.textContent === 'Aggiungi'));
+    const created = JSON.parse(requests.find(req => req.method === 'post' && req.url === '/item/').data);
+    assert.deepEqual([created.name, created.quantity, created.priority], ['Riso', 1, 2]);
+    assert.ok(requests.some(req => req.method === 'post' && req.url.includes('assignment')));
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+  } finally {
+    await act(async () => root.render(null));
+    await act(async () => { window.innerWidth = width; for (const listener of layoutListeners) listener(); });
+    api.defaults.adapter = adapter;
+  }
+});
+
+test('inventory creation shares quantity controls and submits the chosen stock', async () => {
+  const adapter = api.defaults.adapter;
+  const requests = [];
+  try {
+    api.defaults.adapter = async config => {
+      requests.push(config);
+      const data = config.url === '/inventory/1'
+        ? { id: 1, name: 'Dispensa', owner: { username: 'admin' } }
+        : config.url === '/item/' && config.method === 'post'
+          ? { id: 10, name: 'Riso', quantity: 2, inventory_id: 1 }
+          : [];
+      return { config, status: 200, statusText: 'OK', headers: {}, data };
+    };
+    await act(async () => root.render(createElement(MemoryRouter, { key: 'inventory-create', initialEntries: ['/inventories/1'] },
+      createElement(AuthContext.Provider, { value: { user: { role: { name: 'admin' } } } },
+        createElement(Routes, null, createElement(Route, { path: '/inventories/:id', element: createElement(GenericDetailPage) }))))));
+    const click = async node => { assert.ok(node); await act(async () => node.click()); };
+    await click(document.querySelector('button[aria-label="Aggiungi item"]'));
+    const dialog = document.querySelector('[role="dialog"]');
+    const name = dialog.querySelector('#new-item-name');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(name, 'Riso');
+      name.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(dialog.querySelector('button[aria-label="Diminuisci quantità"]'));
+    await click(dialog.querySelector('button[aria-label="Diminuisci quantità"]'));
+    assert.equal(dialog.querySelector('#new-item-quantity').value, '0');
+    await click(dialog.querySelector('button[aria-label="Aumenta quantità"]'));
+    await click(dialog.querySelector('button[aria-label="Aumenta quantità"]'));
+    await click([...dialog.querySelectorAll('button')].find(button => button.textContent === 'Aggiungi'));
+    const body = JSON.parse(requests.find(request => request.url === '/item/' && request.method === 'post').data);
+    assert.deepEqual([body.name, body.quantity], ['Riso', 2]);
+  } finally {
+    await act(async () => root.render(null));
+    api.defaults.adapter = adapter;
+  }
+});
+
+test('item editor retains nested barcode confirmation and save', async () => {
+  const adapter = api.defaults.adapter;
+  const width = window.innerWidth;
+  try {
+    await act(async () => { window.innerWidth = 390; for (const listener of layoutListeners) listener(); });
+    const requests = [];
+    const item = { id: 9, inventory_id: 1, name: 'Riso', quantity: 1, version_num: 1, data_mod: '2026-01-01', barcodes: [{ id: 4, code: '123' }] };
+    api.defaults.adapter = async config => {
+      requests.push(config);
+      const data = config.url === '/inventory/1'
+        ? { id: 1, name: 'Dispensa', owner: { username: 'admin' } }
+        : config.url === '/inventory/item/1/' ? [item]
+          : config.url === '/item/9' && config.method === 'patch' ? item : [];
+      return { config, status: 200, statusText: 'OK', headers: {}, data };
+    };
+    await act(async () => root.render(createElement(MemoryRouter, { key: 'edit-item-dialog', initialEntries: ['/inventories/1'] },
+      createElement(AuthContext.Provider, { value: { user: { role: { name: 'admin' } } } },
+        createElement(Routes, null, createElement(Route, { path: '/inventories/:id', element: createElement(GenericDetailPage) }))))));
+    const click = async node => { assert.ok(node); await act(async () => node.click()); };
+    await click(document.querySelector('button[aria-label="Modifica item"]'));
+    await click(document.querySelector('li button[aria-label="Modifica item"]'));
+    let editor = document.querySelector('[role="dialog"]');
+    assert.match(editor.textContent, /Modifica oggetto/);
+    await click([...editor.querySelectorAll('summary')].find(summary => summary.textContent.includes('Codici a barre')));
+    await click(editor.querySelector('button[aria-label="Rimuovi codice 123"]'));
+    let dialogs = document.querySelectorAll('[role="dialog"]');
+    assert.equal(dialogs.length, 2);
+    await click([...dialogs[1].querySelectorAll('button')].find(button => button.textContent === 'Annulla'));
+    assert.equal(requests.some(req => req.method === 'delete'), false);
+    await click(editor.querySelector('button[aria-label="Rimuovi codice 123"]'));
+    dialogs = document.querySelectorAll('[role="dialog"]');
+    await click([...dialogs[1].querySelectorAll('button')].find(button => button.textContent === 'Rimuovi'));
+    assert.ok(requests.some(req => req.method === 'delete' && req.url === '/item/9/barcodes/4'));
+    editor = document.querySelector('[role="dialog"]');
+    assert.equal(editor.querySelector('#edit-item-quantity').value, '1');
+    await click(editor.querySelector('button[aria-label="Aumenta quantità"]'));
+    assert.equal(editor.querySelector('#edit-item-quantity').value, '2');
+    await click([...editor.querySelectorAll('button')].find(button => button.textContent === 'Salva modifiche'));
+    assert.equal(JSON.parse(requests.find(req => req.method === 'patch' && req.url === '/item/9').data).quantity, 2);
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+  } finally {
+    await act(async () => root.render(null));
+    await act(async () => { window.innerWidth = width; for (const listener of layoutListeners) listener(); });
+    api.defaults.adapter = adapter;
+  }
+});
 
 test('inventory and checklist item versions appear with modification details, not the name', async () => {
   for (const isChecklist of [false, true]) {
@@ -499,6 +1102,7 @@ test('item search highlights literal matches in names, descriptions and metadata
 test('compact inventory controls preserve quantity updates and editing without selecting the row', async () => {
   const updates = [];
   const edited = [];
+  const cloning = [];
   let selections = 0;
   let item = {
     id: 2, inventory_id: 1, name: 'Hamburger pollo/tacchino x2', description: 'Fileni',
@@ -511,7 +1115,7 @@ test('compact inventory controls preserve quantity updates and editing without s
     setItemBeingEdited(value) { edited.push(value); },
     async updateItem(id, value) { updates.push({ id, quantity: value.quantity }); return value; },
     setItems(updater) { [item] = updater([item]); },
-    deleteItem() {}, setIsCloning() {},
+    deleteItem() {}, setIsCloning(value) { cloning.push(value); },
   })));
   const click = async label => act(async () => document.querySelector(`button[aria-label="${label}"]`).click());
   await render();
@@ -529,8 +1133,10 @@ test('compact inventory controls preserve quantity updates and editing without s
   assert.deepEqual(updates, [{ id: 2, quantity: 2 }, { id: 2, quantity: 1 }, { id: 2, quantity: 0 }]);
   await click('Modifica item');
   await click('Clona item');
+  await click('Modifica item');
   assert.equal(edited[0].name, item.name);
   assert.equal(edited[1].name, `${item.name} (copia)`);
+  assert.deepEqual(cloning, [false, true, false]);
   assert.equal(selections, 0);
 });
 
@@ -558,4 +1164,57 @@ test('compact checklist keeps completion usable and exposes assignment only to e
   await render('viewer');
   assert.equal(document.querySelector('input').disabled, true);
   assert.equal(document.querySelector('button[aria-label="Assegna da inventario"]'), null);
+});
+
+test('checklist assignment shares the row actions and opens the inventory picker', async () => {
+  const adapter = api.defaults.adapter;
+  api.defaults.adapter = async config => ({ config, data: [], status: 200, statusText: 'OK', headers: {} });
+  try {
+    for (const isMobile of [true, false]) {
+      await act(async () => root.render(createElement(SwipeableItemRow, {
+        key: `assignment-${isMobile}`,
+        item: { id: 3, inventory_id: 1, name: 'Riso', quantity: 0, version_num: 1, data_mod: '2026-11-03T19:09:30' },
+        isMobile, isChecklist: true, isInventory: false,
+        user: { role: { name: 'admin' } }, isEditMode: false, selectedItems: [],
+        setSelectedItems() {}, setItemBeingEdited() {}, updateItem() {}, deleteItem() {}, setItems() {}, setIsCloning() {},
+      })));
+      const buttons = document.querySelectorAll('button[aria-label="Assegna da inventario"]');
+      assert.equal(buttons.length, 1);
+      assert.equal(buttons[0].parentElement, document.querySelector('button[aria-label="Visualizza cronologia item"]').parentElement);
+      await act(async () => buttons[0].click());
+      assert.match(document.querySelector('[role="dialog"]').textContent, /Scegli da inventario/);
+      await act(async () => [...document.querySelector('[role="dialog"]').querySelectorAll('button')]
+        .find(button => button.textContent === 'Chiudi').click());
+      assert.equal(document.querySelector('[role="dialog"]'), null);
+    }
+  } finally {
+    api.defaults.adapter = adapter;
+  }
+});
+
+test('insufficient stock requires confirmation before zeroing inventory', async () => {
+  const updates = [];
+  let item = { id: 3, inventory_id: 1, name: 'Riso', quantity: 0, version_num: 1, data_mod: '2026-01-01' };
+  await act(async () => root.render(createElement(SwipeableItemRow, {
+    item, isMobile: true, isChecklist: true, isInventory: false,
+    user: { role: { name: 'admin' } }, isEditMode: false, selectedItems: [],
+    setSelectedItems() {}, setItemBeingEdited() {}, deleteItem() {}, setIsCloning() {},
+    async updateItem(id, value, mode) {
+      updates.push({ id, mode });
+      if (!mode) throw { response: { status: 409, data: { detail: { code: 'insufficient_stock', source_name: 'Riso', available: 1, requested: 2 } } } };
+      return value;
+    },
+    setItems(updater) { [item] = updater([item]); },
+  })));
+  const click = async node => { assert.ok(node); await act(async () => node.click()); };
+  await click(document.querySelector('input[aria-label="Completato"]'));
+  let dialog = document.querySelector('[role="dialog"]');
+  assert.match(dialog.textContent, /disponibili 1, richiesti 2/);
+  await click([...dialog.querySelectorAll('button')].find(button => button.textContent === 'Annulla'));
+  assert.deepEqual(updates, [{ id: 3, mode: undefined }]);
+  await click(document.querySelector('input[aria-label="Completato"]'));
+  dialog = document.querySelector('[role="dialog"]');
+  await click([...dialog.querySelectorAll('button')].find(button => button.textContent === 'Azzera e spunta'));
+  assert.deepEqual(updates.at(-1), { id: 3, mode: 'zero' });
+  assert.equal(item.quantity, 1);
 });

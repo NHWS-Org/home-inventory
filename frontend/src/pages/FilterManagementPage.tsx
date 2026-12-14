@@ -1,4 +1,3 @@
-import { Dialog } from "@headlessui/react";
 import { isAxiosError } from "axios";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -10,8 +9,13 @@ import {
   type AuditInfo, type FilterCondition, type FilterContainerType, type FilterEvaluation, type FilterField, type FilterInput,
   type FilterOperator, type FilterResponse, type FilterValue, type TriggerInput, type TriggerResponse,
 } from "../filtersApi";
-import { useBottomSheetDrag } from "../components/useBottomSheetDrag";
+import EditorDrawer from "../components/EditorDrawer";
+import { useConfirmation } from "../components/useConfirmation";
+import ConfirmDialog from "../components/ConfirmDialog";
 import { useAuth } from "../useAuth";
+import { adminButton, adminControl } from "../components/adminStyles";
+import { getApiErrorMessage as apiErrorMessage } from "../utils/errorMessages";
+import { formatDateTime } from "../utils/dateTime";
 
 type Section = "filters" | "triggers";
 type DateDraft = { mode: "date" | "today" | "relative"; date: string; days: string };
@@ -26,16 +30,9 @@ type ConditionDraft = {
 };
 
 const defaultTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Rome";
-const textControl = "mt-1 min-h-11 w-full min-w-0 rounded-xl border border-gray-300 bg-white px-3 text-base dark:border-gray-600 dark:bg-gray-800";
-const button = "inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border border-gray-300 px-3 text-sm font-medium hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-800";
-const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50";
-
-function apiErrorMessage(error: unknown, fallback: string): string {
-  if (isAxiosError<{ detail?: unknown }>(error) && typeof error.response?.data?.detail === "string") {
-    return error.response.data.detail;
-  }
-  return fallback;
-}
+const textControl = `${adminControl} mt-1 min-w-0 text-base`;
+const button = `${adminButton.secondary} min-w-11 gap-2`;
+const primary = `${adminButton.primary} gap-2`;
 
 function defaultCondition(field?: FilterField): ConditionDraft {
   return {
@@ -121,7 +118,6 @@ export function FilterEditor({ filter, fields, onClose, onSaved }: {
   onClose: () => void;
   onSaved: (filter: FilterResponse | null, deletedId?: number) => void;
 }) {
-  const drag = useBottomSheetDrag(onClose);
   const invalidFilter = Boolean(filter && (filter.validation_error || filter.conditions.length === 0));
   const [rebuilding, setRebuilding] = useState(false);
   const [name, setName] = useState(filter?.name ?? "");
@@ -244,22 +240,7 @@ export function FilterEditor({ filter, fields, onClose, onSaved }: {
     }
   }
 
-  return <Dialog open onClose={onClose} className="relative z-[80]">
-    <div className="fixed inset-0 bg-slate-950/45 backdrop-blur-[1px]" aria-hidden="true" />
-    <div className="fixed inset-0 flex items-end justify-center md:items-stretch md:justify-end">
-      <Dialog.Panel
-        style={{ transform: `translateY(${drag.offset}px)`, transition: drag.isDragging ? "none" : "transform 220ms ease-out" }}
-        className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white text-gray-900 shadow-2xl dark:bg-gray-900 dark:text-white md:h-full md:max-h-none md:max-w-[600px] md:rounded-none md:rounded-l-2xl"
-      >
-        <button type="button" aria-label="Chiudi o trascina verso il basso" {...drag.gripProps} className="mx-auto mt-3 flex h-11 w-16 shrink-0 touch-none items-center justify-center md:hidden"><span className="h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" /></button>
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-gray-200 px-5 py-4 dark:border-gray-700 md:px-7">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">{filter ? "Filtro salvato" : "Nuovo filtro"}</p>
-            <Dialog.Title className="mt-1 truncate text-xl font-bold">{filter?.name || "Definisci un filtro"}</Dialog.Title>
-            {filter && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{auditText(filter)}</p>}
-          </div>
-          <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800" onClick={onClose} aria-label="Chiudi editor"><FiX /></button>
-        </header>
+  return <EditorDrawer title={filter?.name || "Definisci un filtro"} subtitle={filter ? "Filtro salvato" : "Nuovo filtro"} details={filter ? auditText(filter) : undefined} onClose={onClose}>
         <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5 md:p-7">
             {error && <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
@@ -366,22 +347,21 @@ export function FilterEditor({ filter, fields, onClose, onSaved }: {
             </fieldset>
           </div>
           <footer className="flex shrink-0 items-center gap-2 border-t border-gray-200 bg-white px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+.75rem)] dark:border-gray-700 dark:bg-gray-900 md:px-7">
-            {filter?.can_manage && <button type="button" disabled={busy} onClick={() => setConfirmDelete(true)} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950" aria-label="Elimina filtro"><FiTrash2 /></button>}
+            {filter?.can_manage && <button type="button" disabled={busy} onClick={() => setConfirmDelete(true)} className={adminButton.dangerIcon} aria-label="Elimina filtro"><FiTrash2 /></button>}
             <span className="mr-auto hidden text-xs text-gray-500 md:block">La ricerca applica una valutazione unica lato server.</span>
             <button type="button" disabled={busy} className={button} onClick={onClose}>Annulla</button>
             <button type="submit" disabled={busy || (filter !== null && !filter.can_manage) || (invalidFilter && !rebuilding)} className={primary}>{busy ? "Salvataggio…" : "Salva filtro"}</button>
           </footer>
         </form>
-        {confirmDelete && <div className="absolute inset-0 z-10 grid place-items-center bg-black/40 p-4" role="alertdialog" aria-modal="true" aria-labelledby="delete-filter-title">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl dark:bg-gray-800">
-            <h3 id="delete-filter-title" className="font-bold">Eliminare questo filtro?</h3>
-            <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">I trigger collegati resteranno salvati ma non potranno più valutare questo filtro.</p>
-            <div className="mt-4 flex justify-end gap-2"><button type="button" className={button} onClick={() => setConfirmDelete(false)}>Annulla</button><button type="button" className="min-h-11 rounded-xl bg-red-600 px-4 font-semibold text-white" disabled={busy} onClick={() => void removeFilter()}>Elimina</button></div>
-          </div>
-        </div>}
-      </Dialog.Panel>
-    </div>
-  </Dialog>;
+        {confirmDelete && <ConfirmDialog
+          open
+          title="Eliminare questo filtro?"
+          message="I trigger collegati resteranno salvati ma non potranno più valutare questo filtro."
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={() => void removeFilter()}
+          confirmDisabled={busy}
+        />}
+  </EditorDrawer>;
 }
 
 function operatorLabel(operator: FilterOperator): string {
@@ -400,7 +380,7 @@ export function TriggerEditor({ trigger, filters, defaultFilterId, onClose, onSa
   onClose: () => void;
   onSaved: (trigger: TriggerResponse | null, deletedId?: number) => void;
 }) {
-  const drag = useBottomSheetDrag(onClose);
+  const { confirm, dialog } = useConfirmation();
   const [name, setName] = useState(trigger?.name ?? "");
   const [filterId, setFilterId] = useState<number | "">(trigger?.filter_id ?? defaultFilterId ?? "");
   const [enabled, setEnabled] = useState(trigger?.enabled ?? true);
@@ -462,15 +442,7 @@ export function TriggerEditor({ trigger, filters, defaultFilterId, onClose, onSa
     finally { setBusy(false); }
   }
 
-  return <Dialog open onClose={onClose} className="relative z-[80]">
-    <div className="fixed inset-0 bg-slate-950/45 backdrop-blur-[1px]" aria-hidden="true" />
-    <div className="fixed inset-0 flex items-end justify-center md:items-stretch md:justify-end">
-      <Dialog.Panel style={{ transform: `translateY(${drag.offset}px)`, transition: drag.isDragging ? "none" : "transform 220ms ease-out" }} className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white text-gray-900 shadow-2xl dark:bg-gray-900 dark:text-white md:h-full md:max-h-none md:max-w-[600px] md:rounded-none md:rounded-l-2xl">
-        <button type="button" aria-label="Chiudi o trascina verso il basso" {...drag.gripProps} className="mx-auto mt-3 flex h-11 w-16 shrink-0 touch-none items-center justify-center md:hidden"><span className="h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" /></button>
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-gray-200 px-5 py-4 dark:border-gray-700 md:px-7">
-          <div><p className="text-xs font-semibold uppercase tracking-wider text-gray-500">{trigger ? "Pianificazione salvata" : "Nuovo trigger"}</p><Dialog.Title className="mt-1 text-xl font-bold">{trigger?.name || "Definisci un trigger"}</Dialog.Title>{trigger && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{auditText(trigger)}</p>}</div>
-          <button type="button" className="grid h-11 w-11 place-items-center rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800" onClick={onClose} aria-label="Chiudi editor"><FiX /></button>
-        </header>
+  return <EditorDrawer title={trigger?.name || "Definisci un trigger"} subtitle={trigger ? "Pianificazione salvata" : "Nuovo trigger"} details={trigger ? auditText(trigger) : undefined} onClose={onClose}>
         <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5 md:p-7">
             {error && <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
@@ -510,15 +482,14 @@ export function TriggerEditor({ trigger, filters, defaultFilterId, onClose, onSa
             {trigger?.last_error && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">Ultima esecuzione: {trigger.last_error}</p>}
           </div>
           <footer className="flex shrink-0 items-center gap-2 border-t border-gray-200 bg-white px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+.75rem)] dark:border-gray-700 dark:bg-gray-900 md:px-7">
-            {trigger?.can_manage && <button type="button" disabled={busy} onClick={() => { if (window.confirm("Eliminare questo trigger?")) void remove(); }} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950" aria-label="Elimina trigger"><FiTrash2 /></button>}
+            {trigger?.can_manage && <button type="button" disabled={busy} onClick={() => { void (async () => { if (await confirm({ title: "Elimina trigger", message: "Eliminare questo trigger?" }) === true) await remove(); })(); }} className={adminButton.dangerIcon} aria-label="Elimina trigger"><FiTrash2 /></button>}
             {trigger && !trigger.can_manage && <span className="mr-auto hidden text-xs text-gray-500 md:block">Sola lettura</span>}
-            {(!trigger || trigger.can_manage) && <span className="mr-auto hidden text-xs text-gray-500 md:block">Prossima esecuzione: {trigger?.next_run_at ? new Date(trigger.next_run_at).toLocaleString() : "dopo il salvataggio"}</span>}
+            {(!trigger || trigger.can_manage) && <span className="mr-auto hidden text-xs text-gray-500 md:block">Prossima esecuzione: {formatDateTime(trigger?.next_run_at, "dopo il salvataggio")}</span>}
             <button type="button" className={button} onClick={onClose}>Annulla</button><button type="submit" disabled={busy || (trigger !== null && !trigger.can_manage)} className={primary}>{busy ? "Salvataggio…" : "Salva trigger"}</button>
           </footer>
         </form>
-      </Dialog.Panel>
-    </div>
-  </Dialog>;
+    {dialog}
+  </EditorDrawer>;
 }
 
 export default function FilterManagementPage() {
@@ -621,7 +592,7 @@ export default function FilterManagementPage() {
       {!loading && section === "triggers" && (matchingTriggers.length ? matchingTriggers.map(trigger => <article key={trigger.id} className="grid gap-3 border-b border-gray-200 p-4 last:border-0 dark:border-gray-700 xl:grid-cols-[minmax(0,1fr)_170px_170px_105px] xl:items-center xl:gap-4 xl:px-5">
         <div className="min-w-0"><button type="button" disabled={!trigger.can_manage} onClick={() => void openTrigger(trigger.id)} className="min-h-11 max-w-full break-words text-left font-semibold text-blue-700 hover:underline disabled:cursor-default disabled:no-underline dark:text-blue-300">{trigger.name}</button><p className="text-sm text-gray-600 dark:text-gray-300"><FiFilter className="mr-1 inline" />{trigger.filter_name}</p><div className="mt-2 flex flex-wrap gap-1.5"><span className={`rounded-md px-2 py-1 text-xs ${trigger.enabled ? "bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-200" : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"}`}>{trigger.enabled ? "Attivo" : "In pausa"}</span><span className="rounded-md bg-gray-100 px-2 py-1 text-xs dark:bg-gray-800">Temporale</span></div><p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">{auditText(trigger)}</p></div>
         <div><p className="font-semibold">{trigger.time}</p><p className="text-xs text-gray-500">{formatWeekdays(trigger.weekdays)} · {trigger.timezone}</p></div>
-        <div className="text-xs text-gray-600 dark:text-gray-300">{trigger.last_error ? <span className="text-red-700 dark:text-red-300">{trigger.last_error}</span> : trigger.last_run_at ? <><p>{new Date(trigger.last_run_at).toLocaleString()}</p><b>{trigger.last_container_count ?? 0} contenitori · {trigger.last_result_count ?? 0} righe</b></> : "Nessuna esecuzione"}</div>
+        <div className="text-xs text-gray-600 dark:text-gray-300">{trigger.last_error ? <span className="text-red-700 dark:text-red-300">{trigger.last_error}</span> : trigger.last_run_at ? <><p>{formatDateTime(trigger.last_run_at)}</p><b>{trigger.last_container_count ?? 0} contenitori · {trigger.last_result_count ?? 0} righe</b></> : "Nessuna esecuzione"}</div>
         <div className="flex items-center justify-end gap-1"><button type="button" role="switch" aria-checked={trigger.enabled} disabled={!trigger.can_manage} aria-label={`${trigger.enabled ? "Disattiva" : "Attiva"} ${trigger.name}`} onClick={async () => {
           try { const updated = await updateTrigger(trigger.id, { name: trigger.name, filter_id: trigger.filter_id, enabled: !trigger.enabled, time: trigger.time, timezone: trigger.timezone, weekdays: trigger.weekdays, inventory_ids: trigger.inventory_ids, notify_mode: trigger.notify_mode }); setTriggers(previous => previous.map(row => row.id === updated.id ? updated : row)); setNotice(updated.enabled ? "Trigger attivato." : "Trigger messo in pausa."); }
           catch { setError("Impossibile cambiare lo stato del trigger."); }
@@ -647,10 +618,9 @@ function inferContainerType(conditions: FilterCondition[], fields: FilterField[]
 }
 
 function auditText(row: AuditInfo): string {
-  const when = (value?: string | null) => value ? new Date(value).toLocaleString() : "";
-  const created = `Creato${row.username_ins ? ` da ${row.username_ins}` : ""}${row.data_ins ? ` il ${when(row.data_ins)}` : ""}`;
+  const created = `Creato${row.username_ins ? ` da ${row.username_ins}` : ""}${row.data_ins ? ` il ${formatDateTime(row.data_ins)}` : ""}`;
   const modified = row.data_mod && row.data_ins && Math.abs(Date.parse(row.data_mod) - Date.parse(row.data_ins)) > 1000
-    ? ` · modificato${row.username_mod ? ` da ${row.username_mod}` : ""} il ${when(row.data_mod)}`
+    ? ` · modificato${row.username_mod ? ` da ${row.username_mod}` : ""} il ${formatDateTime(row.data_mod)}`
     : "";
   return created + modified;
 }

@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useState, lazy, Suspense } from 'react';
+import { useConfirmation } from '../../components/useConfirmation';
+import { adminButton, adminControl } from '../../components/adminStyles';
+import { getErrorMessage as errorText } from '../../utils/errorMessages';
+import { formatDateTime as dateText } from '../../utils/dateTime';
 import {
   clearAdminBarcodeCache,
   correctAdminBarcode,
@@ -14,16 +18,8 @@ const BarcodeScanner = lazy(() => import('../../components/BarcodeScanner'));
 
 const formats = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code', 'data_matrix'];
 
-function errorText(error: unknown): string {
-  const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
-  return typeof detail === 'string' ? detail : error instanceof Error ? error.message : 'Operazione non riuscita';
-}
-
-function dateText(value: string): string {
-  return new Date(value).toLocaleString();
-}
-
 export default function BarcodeManagementPage() {
+  const { confirm, dialog } = useConfirmation();
   const [query, setQuery] = useState('');
   const [barcodes, setBarcodes] = useState<AdminBarcodeRecord[]>([]);
   const [cache, setCache] = useState<AdminBarcodeCacheEntry[]>([]);
@@ -82,7 +78,7 @@ export default function BarcodeManagementPage() {
 
   const applyCorrection = async () => {
     if (!selectedBarcode || !debugResult) return;
-    if (!window.confirm(`Sostituire il codice associato a "${selectedBarcode.item_name}" con ${debugResult.normalized_code}?`)) return;
+    if (await confirm({ title: 'Sostituisci codice', message: `Sostituire il codice associato a "${selectedBarcode.item_name}" con ${debugResult.normalized_code}?`, confirmLabel: 'Sostituisci' }) !== true) return;
     try {
       await correctAdminBarcode(selectedBarcode.id, debugResult.normalized_code, format || selectedBarcode.format);
       setMessage(`Codice aggiornato per "${selectedBarcode.item_name}" e modifica registrata nella cronologia.`);
@@ -94,7 +90,7 @@ export default function BarcodeManagementPage() {
   };
 
   const clearCache = async () => {
-    if (!window.confirm('Eliminare tutte le voci della cache barcode? I codici associati agli item non verranno modificati.')) return;
+    if (await confirm({ title: 'Svuota cache barcode', message: 'Eliminare tutte le voci della cache barcode? I codici associati agli item non verranno modificati.' }) !== true) return;
     try {
       const deleted = await clearAdminBarcodeCache();
       setCache([]);
@@ -124,20 +120,20 @@ export default function BarcodeManagementPage() {
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_auto]">
           <label className="block text-sm font-medium">
             Codice acquisito o corretto
-            <input value={code} onChange={(event) => { setCode(event.target.value); setDebugResult(null); }} onKeyDown={(event) => { if (event.key === 'Enter') void runDebug(); }} className="mt-1 min-h-11 w-full rounded-lg border px-3 font-mono font-normal dark:border-gray-600 dark:bg-gray-800" placeholder="EAN, ISBN, Code 128, QR…" />
+            <input value={code} onChange={(event) => { setCode(event.target.value); setDebugResult(null); }} onKeyDown={(event) => { if (event.key === 'Enter') void runDebug(); }} className={`${adminControl} mt-1 font-mono font-normal`} placeholder="EAN, ISBN, Code 128, QR…" />
           </label>
           <label className="block text-sm font-medium">
             Formato acquisito
-            <select value={format} onChange={(event) => { setFormat(event.target.value); setDebugResult(null); }} className="mt-1 min-h-11 w-full rounded-lg border px-3 font-normal dark:border-gray-600 dark:bg-gray-800">
+            <select value={format} onChange={(event) => { setFormat(event.target.value); setDebugResult(null); }} className={`${adminControl} mt-1 font-normal`}>
               <option value="">Non indicato</option>
               {formats.map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
           </label>
-          <button type="button" onClick={() => setScannerOpen(true)} className="min-h-11 self-end rounded-lg bg-purple-600 px-4 font-medium text-white hover:bg-purple-700">📷 Acquisisci</button>
+          <button type="button" onClick={() => setScannerOpen(true)} className={`${adminButton.secondary} self-end`}>📷 Acquisisci</button>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" disabled={!code.trim() || debugging} onClick={() => void runDebug()} className="min-h-11 rounded-lg bg-blue-600 px-4 font-medium text-white hover:bg-blue-700 disabled:opacity-50">Analizza codice</button>
-          <button type="button" disabled={!code.trim() || debugging} onClick={() => void runDebug(true)} className="min-h-11 rounded-lg bg-emerald-600 px-4 font-medium text-white hover:bg-emerald-700 disabled:opacity-50">{debugging ? 'Controllo…' : 'Forza nuovo controllo API'}</button>
+          <button type="button" disabled={!code.trim() || debugging} onClick={() => void runDebug()} className={adminButton.primary}>Analizza codice</button>
+          <button type="button" disabled={!code.trim() || debugging} onClick={() => void runDebug(true)} className={adminButton.secondary}>{debugging ? 'Controllo…' : 'Forza nuovo controllo API'}</button>
         </div>
 
         {debugResult && (
@@ -163,7 +159,7 @@ export default function BarcodeManagementPage() {
             </div>
             {selectedBarcode && <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 dark:border-gray-700">
               <p>Associazione selezionata: <strong>{selectedBarcode.item_name}</strong> · {selectedBarcode.inventory_name}</p>
-              <button type="button" onClick={() => void applyCorrection()} className="min-h-11 rounded-lg bg-amber-600 px-4 font-medium text-white hover:bg-amber-700">Applica codice corretto all’associazione</button>
+              <button type="button" onClick={() => void applyCorrection()} className={adminButton.primary}>Applica codice corretto all’associazione</button>
             </div>}
           </div>
         )}
@@ -176,8 +172,8 @@ export default function BarcodeManagementPage() {
             <p className="text-sm text-gray-600 dark:text-gray-300">Esiti positivi e negativi del lookup esterno.</p>
           </div>
           <div className="flex gap-2">
-            <button type="button" onClick={() => void loadData()} disabled={loading} className="min-h-10 rounded-lg border px-3 dark:border-gray-600">Aggiorna</button>
-            <button type="button" onClick={() => void clearCache()} disabled={cache.length === 0} className="min-h-10 rounded-lg bg-red-600 px-3 text-white hover:bg-red-700 disabled:opacity-50">Svuota cache</button>
+            <button type="button" onClick={() => void loadData()} disabled={loading} className={adminButton.secondary}>Aggiorna</button>
+            <button type="button" onClick={() => void clearCache()} disabled={cache.length === 0} className={adminButton.danger}>Svuota cache</button>
           </div>
         </div>
         {cache.length === 0 ? <p className="text-sm text-gray-500">{loading ? 'Caricamento…' : 'Nessuna voce in cache.'}</p> : (
@@ -190,8 +186,8 @@ export default function BarcodeManagementPage() {
                   <p className="text-gray-500">{entry.source || 'Nessuna fonte'} · {dateText(entry.fetched_at)}</p>
                 </div>
                 <div className="flex shrink-0 gap-2">
-                  <button type="button" onClick={() => { setCode(entry.code); setFormat(''); setSelectedBarcode(null); setDebugResult(null); }} className="min-h-10 rounded-lg border px-3 dark:border-gray-600">Usa per debug</button>
-                  <button type="button" onClick={() => void removeCacheEntry(entry)} className="min-h-10 rounded-lg bg-red-600 px-3 text-white hover:bg-red-700">Elimina</button>
+                  <button type="button" onClick={() => { setCode(entry.code); setFormat(''); setSelectedBarcode(null); setDebugResult(null); }} className={adminButton.secondary}>Usa per debug</button>
+                  <button type="button" onClick={() => void removeCacheEntry(entry)} className={adminButton.danger}>Elimina</button>
                 </div>
               </li>
             ))}
@@ -206,8 +202,8 @@ export default function BarcodeManagementPage() {
             <p className="text-sm text-gray-600 dark:text-gray-300">Seleziona un codice per analizzarlo o provarne una correzione.</p>
           </div>
           <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void loadData(); }}>
-            <input value={query} onChange={(event) => setQuery(event.target.value)} className="min-h-10 min-w-0 rounded-lg border px-3 dark:border-gray-600 dark:bg-gray-800" placeholder="Cerca codice, item o inventario" />
-            <button type="submit" className="min-h-10 rounded-lg bg-gray-700 px-3 text-white">Cerca</button>
+            <input value={query} onChange={(event) => setQuery(event.target.value)} className={`${adminControl} min-w-0`} placeholder="Cerca codice, item o inventario" />
+            <button type="submit" className={adminButton.secondary}>Cerca</button>
           </form>
         </div>
         {barcodes.length === 0 ? <p className="text-sm text-gray-500">{loading ? 'Caricamento…' : 'Nessun codice associato trovato.'}</p> : (
@@ -230,6 +226,7 @@ export default function BarcodeManagementPage() {
           <BarcodeScanner open={scannerOpen} onClose={() => setScannerOpen(false)} onDetected={(value, scannedFormat) => { setCode(value); setFormat(scannedFormat || ''); setDebugResult(null); setScannerOpen(false); }} />
         </Suspense>
       )}
+      {dialog}
     </section>
   );
 }

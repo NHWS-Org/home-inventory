@@ -1,215 +1,112 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { updateBackupSchedule, triggerScheduledBackup } from "../../api";
+import FeedbackMessage from "../../components/FeedbackMessage";
+import { adminButton, adminControl } from "../../components/adminStyles";
+
+type Schedule = {
+  frequency: string;
+  interval_days?: number;
+  interval_hours?: number;
+  interval_minutes?: number;
+  retention: number;
+};
 
 interface BackupScheduleManagerProps {
-  currentConfig: {
-    frequency: string;
-    interval_days?: number;
-    interval_hours?: number;
-    interval_minutes?: number;
-    retention: number;
-  } | null;
-  onSaved: () => void;
+  currentConfig: Schedule | null;
+  onSaved: (schedule: Schedule) => void;
 }
 
-export default function BackupScheduleManager({ currentConfig, onSaved }: BackupScheduleManagerProps) {
-  const [schedule, setSchedule] = useState<{
-    frequency: string;
-    interval_days?: number;
-    interval_hours?: number;
-    interval_minutes?: number;
-    retention: number;
-  }>(
-    currentConfig ?? {
-      frequency: "none",
-      retention: 5,
-    }
-  );
-  const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState<string>("");
-  const [messageType, setMessageType] = useState<"success" | "error" | "">("");
+const weekdays = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"];
 
-  const handleUpdate = async () => {
+export default function BackupScheduleManager({ currentConfig, onSaved }: BackupScheduleManagerProps) {
+  const [schedule, setSchedule] = useState<Schedule>(currentConfig ?? { frequency: "none", retention: 5 });
+  const [loading, setLoading] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const handleUpdate = async (event: FormEvent) => {
+    event.preventDefault();
     setLoading(true);
+    setFeedback(null);
     try {
       await updateBackupSchedule(schedule);
-      setMessage("Schedulazione aggiornata!");
-      setMessageType("success");
+      onSaved(schedule);
     } catch (error) {
       console.error("Errore nell'aggiornamento della schedulazione:", error);
-      setMessage("Errore nell'aggiornamento.");
-      setMessageType("error");
+      setFeedback({ type: "error", text: "Errore nell'aggiornamento della schedulazione. Riprova." });
     } finally {
       setLoading(false);
-      setTimeout(() => {
-        setMessage("");
-        setMessageType("");
-        onSaved();
-      }, 5000);
     }
   };
 
   const handleTriggerBackup = async () => {
     setLoading(true);
+    setFeedback(null);
     try {
       await triggerScheduledBackup();
-      setMessage("Backup eseguito manualmente!");
-      setMessageType("success");
+      setFeedback({ type: "success", text: "Backup eseguito manualmente!" });
     } catch (error) {
       console.error("Errore nell'esecuzione manuale del backup:", error);
-      setMessage("Errore nell'esecuzione manuale.");
-      setMessageType("error");
+      setFeedback({ type: "error", text: "Errore nell'esecuzione manuale del backup. Riprova." });
     } finally {
       setLoading(false);
-      setTimeout(() => {
-        setMessage("");
-        setMessageType("");
-      }, 5000);
     }
   };
 
   return (
-    <div className="space-y-4">
-      <h2 className="text-lg font-semibold">Schedulazione Backup</h2>
-      <div className="flex flex-col space-y-2">
-        <label className="flex flex-col">
-          Frequenza
-          <select
-            value={schedule.frequency}
-            onChange={(e) => setSchedule({ ...schedule, frequency: e.target.value })}
-            className="border rounded p-1"
-          >
-            <option value="none">Disabilitato</option>
-            <option value="hourly">Ogni ora</option>
-            <option value="daily">Giornaliero</option>
-            <option value="weekly">Settimanale</option>
-          </select>
-        </label>
-
-        {schedule.frequency === "hourly" && (
-          <label className="flex flex-col">
-            Minuto
-            <input
-              type="number"
-              inputMode="numeric"
-              value={schedule.interval_minutes ?? ""}
-              onChange={(e) => setSchedule({ ...schedule, interval_minutes: Number(e.target.value) })}
-              className="border rounded p-1"
-              min={0}
-              max={59}
-            />
-          </label>
-        )}
-
-        {schedule.frequency === "daily" && (
-          <div className="flex flex-col sm:flex-row sm:space-x-2">
-            <label className="flex flex-col">
-              Ora
-              <input
-                type="number"
-                inputMode="numeric"
-                value={schedule.interval_hours ?? ""}
-                onChange={(e) => setSchedule({ ...schedule, interval_hours: Number(e.target.value) })}
-                className="border rounded p-1"
-                min={0}
-                max={23}
-              />
-            </label>
-            <label className="flex flex-col">
-              Minuto
-              <input
-                type="number"
-                inputMode="numeric"
-                value={schedule.interval_minutes ?? ""}
-                onChange={(e) => setSchedule({ ...schedule, interval_minutes: Number(e.target.value) })}
-                className="border rounded p-1"
-                min={0}
-                max={59}
-              />
-            </label>
-          </div>
-        )}
-
-        {schedule.frequency === "weekly" && (
-          <div className="flex flex-col sm:flex-row sm:space-x-2">
-            <label className="flex flex-col">
-              Giorno (0 = lunedì)
-              <input
-                type="number"
-                inputMode="numeric"
-                value={schedule.interval_days ?? ""}
-                onChange={(e) => setSchedule({ ...schedule, interval_days: Number(e.target.value) })}
-                className="border rounded p-1"
-                min={0}
-                max={6}
-              />
-            </label>
-            <label className="flex flex-col">
-              Ora
-              <input
-                type="number"
-                inputMode="numeric"
-                value={schedule.interval_hours ?? ""}
-                onChange={(e) => setSchedule({ ...schedule, interval_hours: Number(e.target.value) })}
-                className="border rounded p-1"
-                min={0}
-                max={23}
-              />
-            </label>
-            <label className="flex flex-col">
-              Minuto
-              <input
-                type="number"
-                inputMode="numeric"
-                value={schedule.interval_minutes ?? ""}
-                onChange={(e) => setSchedule({ ...schedule, interval_minutes: Number(e.target.value) })}
-                className="border rounded p-1"
-                min={0}
-                max={59}
-              />
-            </label>
-          </div>
-        )}
-
-        <label className="flex flex-col">
-          Retention (numero massimo di backup da mantenere)
-          <input
-            type="number"
-            inputMode="numeric"
-            value={schedule.retention}
-            onChange={(e) => setSchedule({ ...schedule, retention: Number(e.target.value) })}
-            className="border rounded p-1"
-            min={1}
-          />
-        </label>
-
-        <div className="flex flex-col sm:flex-row sm:space-x-2">
-          <button
-            onClick={handleUpdate}
-            disabled={loading}
-            className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700"
-          >
-            Salva Configurazione
-          </button>
-          <button
-            onClick={handleTriggerBackup}
-            disabled={loading}
-            className="px-3 py-1 bg-green-600 text-white rounded hover:bg-green-700"
-          >
-            Esegui Backup Ora
-          </button>
-        </div>
-      </div>
-
-      {message && (
-        <div
-          className={`fixed bottom-4 right-4 z-50 p-3 rounded shadow-lg text-white ${
-            messageType === "success" ? "bg-green-500" : "bg-red-500"
-          } transition-opacity duration-1000`}
+    <form className="space-y-5" onSubmit={handleUpdate}>
+      <p className="text-sm text-gray-600 dark:text-gray-300">
+        Configura quando eseguire i backup automatici e quanti conservarne.
+      </p>
+      {feedback && <FeedbackMessage type={feedback.type}>{feedback.text}</FeedbackMessage>}
+      <label className="block space-y-1 text-sm font-medium">
+        <span>Frequenza</span>
+        <select
+          value={schedule.frequency}
+          onChange={(event) => setSchedule({ ...schedule, frequency: event.target.value })}
+          className={adminControl}
         >
-          {message}
+          <option value="none">Disabilitato</option>
+          <option value="hourly">Ogni ora</option>
+          <option value="daily">Giornaliero</option>
+          <option value="weekly">Settimanale</option>
+        </select>
+      </label>
+
+      {schedule.frequency !== "none" && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          {schedule.frequency === "weekly" && (
+            <label className="block space-y-1 text-sm font-medium">
+              <span>Giorno</span>
+              <select value={schedule.interval_days ?? 0} onChange={(event) => setSchedule({ ...schedule, interval_days: Number(event.target.value) })} className={adminControl}>
+                {weekdays.map((day, index) => <option key={day} value={index}>{day}</option>)}
+              </select>
+            </label>
+          )}
+          {(schedule.frequency === "daily" || schedule.frequency === "weekly") && (
+            <label className="block space-y-1 text-sm font-medium">
+              <span>Ora</span>
+              <input type="number" inputMode="numeric" min={0} max={23} required value={schedule.interval_hours ?? 0}
+                onChange={(event) => setSchedule({ ...schedule, interval_hours: Number(event.target.value) })} className={adminControl} />
+            </label>
+          )}
+          <label className="block space-y-1 text-sm font-medium">
+            <span>Minuto</span>
+            <input type="number" inputMode="numeric" min={0} max={59} required value={schedule.interval_minutes ?? 0}
+              onChange={(event) => setSchedule({ ...schedule, interval_minutes: Number(event.target.value) })} className={adminControl} />
+          </label>
         </div>
       )}
-    </div>
+      {schedule.frequency === "hourly" && <p className="text-xs text-gray-500 dark:text-gray-400">Il backup viene eseguito ogni ora al minuto indicato.</p>}
+
+      <label className="block space-y-1 text-sm font-medium">
+        <span>Numero massimo di backup da conservare</span>
+        <input type="number" inputMode="numeric" min={1} required value={schedule.retention}
+          onChange={(event) => setSchedule({ ...schedule, retention: Number(event.target.value) })} className={adminControl} />
+      </label>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <button type="submit" disabled={loading} className={adminButton.primary}>Salva configurazione</button>
+        <button type="button" onClick={handleTriggerBackup} disabled={loading} className={adminButton.secondary}>Esegui backup ora</button>
+      </div>
+    </form>
   );
 }

@@ -11,6 +11,17 @@ Currently, two official plugins are available:
 
 Run the frontend regression tests with `npm test` from the `frontend` directory.
 
+## Shared presentation utilities
+
+- `src/utils/errorMessages.ts` extracts non-empty API `detail` messages with
+  runtime checks. `getApiErrorMessage` otherwise uses the operation's fallback;
+  `getErrorMessage` also accepts local `Error.message` values. Structured error
+  payloads remain with their domain-specific handlers and are not stringified.
+- `src/utils/dateTime.ts` formats full timestamps using the browser's locale
+  and timezone, without adding timezone assumptions. Missing dates use `n/d`
+  (or the caller's label); malformed dates display `Data non valida`. Compact
+  notification dates and API/input date conversions keep their dedicated formats.
+
 ## Dependency security
 
 The scoped `minimatch` override for `@typescript-eslint/typescript-estree` fixes

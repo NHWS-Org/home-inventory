@@ -29,15 +29,19 @@ import {
   updateChecklistName
 } from '../api';
 import { AuthContext } from '../auth-context'
-import { Dialog } from '@headlessui/react'
 import { InventoryWithMatches, ChecklistWithMatches } from "../types"
 import InventoryQrDialog from '../components/InventoryQrDialog'
-import { useBottomSheetDrag } from '../components/useBottomSheetDrag'
+import AppDialog from '../components/AppDialog'
+import ConfirmDialog from '../components/ConfirmDialog'
+import { adminButton, adminControl } from '../components/adminStyles'
 import { FiGrid } from 'react-icons/fi'
 import { scrollPageToTop } from '../utils/scrollPageToTop'
 import MobileItemFilters from '../components/MobileItemFilters'
 import { useDesktopLayout } from '../useDesktopLayout'
 import { renderHighlightedText } from '../utils/highlightText'
+import { sortContainers } from '../utils/containerNavigation'
+import { getErrorMessage } from '../utils/errorMessages'
+import { formatDateTime } from '../utils/dateTime'
 
 function NewItemModal({ isOpen, onClose, onCreate, isInventory }: {
   isOpen: boolean
@@ -46,7 +50,6 @@ function NewItemModal({ isOpen, onClose, onCreate, isInventory }: {
   isInventory: boolean
 }) {
   const [name, setName] = useState('')
-  const sheetDrag = useBottomSheetDrag(onClose)
   const inputRef = useRef<HTMLInputElement>(null)
 
     useEffect(() => {
@@ -64,18 +67,12 @@ function NewItemModal({ isOpen, onClose, onCreate, isInventory }: {
       }
     }
   return (
-    <Dialog open={isOpen} onClose={onClose} className="relative z-50">
-      <div className="fixed inset-0 bg-black/30 " aria-hidden="true" />
-      <div className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4">
-        <Dialog.Panel style={{ transform: `translateY(${sheetDrag.offset}px)`, transition: sheetDrag.isDragging ? 'none' : 'transform 220ms ease-out' }} className="max-h-[90dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-2xl dark:bg-gray-900 sm:max-w-md sm:rounded-xl sm:p-6 sm:pb-6">
-          <button type="button" aria-label="Chiudi o trascina verso il basso" {...sheetDrag.gripProps} className="mx-auto mb-3 flex h-8 w-16 touch-none items-center justify-center sm:hidden"><span className="h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" /></button>
-          <Dialog.Title className="text-lg font-bold mb-4 dark:text-white">
-            {isInventory ? 'Nuovo Inventario' : 'Nuova lista'}
-          </Dialog.Title>
+    <AppDialog open={isOpen} onClose={onClose} title={isInventory ? 'Nuovo Inventario' : 'Nuova lista'}>
           <form onSubmit={handleSubmit}>
             <input
               type="text"
               placeholder={isInventory ? 'Nome inventario' : 'Nome lista'}
+              aria-label={isInventory ? 'Nome inventario' : 'Nome lista'}
               value={name}
               onChange={e => setName(e.target.value)}
               onKeyDown={(e) => {
@@ -85,16 +82,14 @@ function NewItemModal({ isOpen, onClose, onCreate, isInventory }: {
                   }
                 }}
               ref={inputRef}
-              className="w-full border px-3 py-2 mb-4 dark:bg-gray-800 dark:text-white"
+              className={`${adminControl} mb-4`}
             />
             <div className="flex justify-end space-x-2">
-              <button type="button" onClick={onClose} className="px-4 py-2 border rounded dark:bg-gray-400">Annulla</button>
-              <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded">Crea</button>
+              <button type="button" onClick={onClose} className={adminButton.secondary}>Annulla</button>
+              <button type="submit" className={adminButton.primary}>Crea</button>
             </div>
           </form>
-        </Dialog.Panel>
-      </div>
-    </Dialog>
+    </AppDialog>
   )
 }
 
@@ -105,35 +100,27 @@ function EditNameModal({ isOpen, onClose, onSave, name, onNameChange }: {
   name: string;
   onNameChange: (value: string) => void;
 }) {
-  const sheetDrag = useBottomSheetDrag(onClose)
   return (
-    <Dialog open={isOpen} onClose={onClose} className="relative z-50">
-      <div className="fixed inset-0 bg-black/30" aria-hidden="true" />
-      <div className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4">
-        <Dialog.Panel style={{ transform: `translateY(${sheetDrag.offset}px)`, transition: sheetDrag.isDragging ? 'none' : 'transform 220ms ease-out' }} className="max-h-[90dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-2xl dark:bg-gray-900 sm:max-w-md sm:rounded-xl sm:p-6 sm:pb-6">
-          <button type="button" aria-label="Chiudi o trascina verso il basso" {...sheetDrag.gripProps} className="mx-auto mb-3 flex h-8 w-16 touch-none items-center justify-center sm:hidden"><span className="h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" /></button>
-          <Dialog.Title className="text-lg font-semibold mb-4 dark:text-white">Modifica nome</Dialog.Title>
+    <AppDialog open={isOpen} onClose={onClose} title="Modifica nome">
           <form onSubmit={e => { e.preventDefault(); onSave(name); }}>
             <input
               type="text"
-              className="w-full border px-3 py-2 mb-4 dark:bg-gray-800 dark:text-white"
+              aria-label="Nome"
+              className={`${adminControl} mb-4`}
               value={name}
               onChange={e => onNameChange(e.target.value)}
             />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={onClose} className="px-3 py-1 bg-gray-400 rounded hover:bg-gray-600">Chiudi</button>
-              <button type="submit" className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700">Salva</button>
+              <button type="button" onClick={onClose} className={adminButton.secondary}>Chiudi</button>
+              <button type="submit" className={adminButton.primary}>Salva</button>
             </div>
           </form>
-        </Dialog.Panel>
-      </div>
-    </Dialog>
+    </AppDialog>
   );
 }
 
 export default function GenericListPage() {
   const desktop = useDesktopLayout();
-  const compactControls = !useDesktopLayout(1280);
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -157,6 +144,7 @@ export default function GenericListPage() {
   const [editedName, setEditedName] = useState('');
   const [editMode, setEditMode] = useState(false);
   const [selectedItems, setSelectedItems] = useState<number[]>([]);
+  const [deleteTargets, setDeleteTargets] = useState<number[] | null>(null);
   const [sortBy, setSortBy] = useState<'name' | 'date' | 'item_count' | 'created'>(
     () => {
       const stored = localStorage.getItem(isInventory ? 'inventory_sortBy' : 'checklist_sortBy');
@@ -184,7 +172,6 @@ export default function GenericListPage() {
   const [accessUsers, setAccessUsers] = useState<{ username: string; role?: { name: string } }[]>([]);
   const [accessGroups, setAccessGroups] = useState<{ name: string; role?: { name: string } }[]>([]);
   const [qrTarget, setQrTarget] = useState<{ name: string; path: string } | null>(null);
-  const permissionsSheetDrag = useBottomSheetDrag(() => setPermissionsTarget(null));
 
   useEffect(() => {
     let isCurrentRequest = true;
@@ -198,7 +185,7 @@ export default function GenericListPage() {
         if (isCurrentRequest) setItems(res);
       } catch (err) {
         if (isCurrentRequest) {
-          setError(err instanceof Error ? err.message : 'Errore sconosciuto');
+          setError(getErrorMessage(err, 'Errore sconosciuto'));
         }
       } finally {
         if (isCurrentRequest) setLoading(false);
@@ -212,36 +199,12 @@ export default function GenericListPage() {
 
   const handleClick = (id: number) => {
     const query = searchQuery.trim();
-    if (query) {
-      navigate(`/${basePath}/${id}?filtro=${encodeURIComponent(query)}`);
-    } else {
-      navigate(`/${basePath}/${id}`);
-    }
+    navigate(`/${basePath}/${id}${query ? `?filtro=${encodeURIComponent(query)}` : ''}`, {
+      state: { containerNavigation: { basePath, filter: query, containers: getSortedItems().map(({ id, name }) => ({ id, name })) } },
+    });
   }
 
-  const getSortedItems = () => {
-    const sorted = [...items];
-    sorted.sort((a, b) => {
-      if (sortBy === 'name') {
-        return sortOrder === 'asc'
-          ? a.name.localeCompare(b.name)
-          : b.name.localeCompare(a.name);
-      } else if (sortBy === 'item_count') {
-        return sortOrder === 'asc'
-          ? a.item_count - b.item_count
-          : b.item_count - a.item_count;
-      } else if (sortBy === 'created') {
-        return sortOrder === 'asc'
-          ? new Date(a.data_ins).getTime() - new Date(b.data_ins).getTime()
-          : new Date(b.data_ins).getTime() - new Date(a.data_ins).getTime();
-      } else {
-        return sortOrder === 'asc'
-          ? new Date(a.data_mod).getTime() - new Date(b.data_mod).getTime()
-          : new Date(b.data_mod).getTime() - new Date(a.data_mod).getTime();
-      }
-    });
-    return sorted;
-  };
+  const getSortedItems = () => sortContainers(items, sortBy, sortOrder);
 
   const showMessage = (text: string, type: "success" | "error") => {
     setMessage(text);
@@ -334,16 +297,7 @@ export default function GenericListPage() {
             showMessage((isInventory ? 'Puoi eliminare solo inventari vuoti.' : 'Puoi eliminare solo liste vuote.'), 'error');
             return;
           }
-          if (window.confirm('Sei sicuro di voler cancellare gli elementi selezionati senza oggetti?')) {
-            for (const id of deletableIds) {
-              if (isInventory) await deleteInventory(id);
-              else await deleteChecklist(id);
-            }
-            setItems((prev) => prev.filter((i) => !deletableIds.includes(i.id)));
-            setSelectedItems([]);
-            setEditMode(false);
-            showMessage('Eliminazione completata.', 'success');
-          }
+          setDeleteTargets(deletableIds);
         }} className="flex h-10 min-w-12 items-center justify-center rounded-xl bg-red-600 px-3 py-2 text-white shadow-lg hover:bg-red-700">
           <span className="inline md:hidden">🗑️ </span>
           <span className="hidden md:inline">Elimina </span>
@@ -376,8 +330,8 @@ export default function GenericListPage() {
         <h1 className="hidden text-2xl font-bold md:block">{isInventory ? 'Inventari' : 'Liste'}</h1>
       </div>
       {desktop && actions}
-      {compactControls && (
-        <MobileItemFilters
+        <div className="sticky top-0 z-20 bg-white dark:bg-gray-900">
+          <MobileItemFilters
           search={searchQuery}
           onSearch={setSearchQuery}
           placeholder="Cerca per oggetto…"
@@ -398,86 +352,8 @@ export default function GenericListPage() {
               <button type="button" onClick={() => setSelectedItems([])} className="min-h-11 flex-1 rounded-xl bg-gray-500 px-2 text-sm text-white">Deseleziona tutti</button>
             </div>
           ) : undefined}
-        />
-      )}
-      {!compactControls && <>
-      <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2 mb-4">
-        <div className="flex items-center gap-2">
-          <input
-            type="text"
-            placeholder="Filtra per oggetto..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setSearchQuery('');
-            }}
-            className="border px-3 py-2 rounded w-full sm:w-96"
           />
-          <button
-            type="button"
-            onClick={() => {
-              setSearchQuery('')
-              setSelectedItems([])
-            }}
-            aria-label="Cancella filtro"
-            className="px-4 py-2 bg-gray-300 text-gray-700 dark:bg-gray-700 dark:text-gray-300 rounded"
-          >
-            <span className="inline sm:hidden" aria-hidden="true">❌</span>
-            <span className="hidden sm:inline">Cancella filtro</span>
-          </button>
         </div>
-      </div>
-      <div className="flex flex-wrap justify-between items-center mb-4">
-        <div className="flex gap-2 items-center">
-          <label className="text-sm font-medium">Ordina per:</label>
-          <select
-            value={sortBy}
-            onChange={(e) => {
-              const value = e.target.value;
-              if (value === 'name' || value === 'date' || value === 'item_count' || value === 'created') {
-                localStorage.setItem(isInventory ? 'inventory_sortBy' : 'checklist_sortBy', value);
-                setSortBy(value);
-              }
-            }}
-            className="border px-2 py-1 rounded"
-          >
-            <option value="date">Data modifica</option>
-            <option value="created">Data creazione</option>
-            <option value="name">Nome</option>
-            <option value="item_count">Numero di oggetti</option>
-          </select>
-          <button
-            type="button"
-            onClick={() => {
-              const newOrder = sortOrder === 'asc' ? 'desc' : 'asc';
-              localStorage.setItem(isInventory ? 'inventory_sortOrder' : 'checklist_sortOrder', newOrder);
-              setSortOrder(newOrder);
-            }}
-            className="border rounded p-1 px-2"
-            aria-label={sortOrder === 'asc' ? 'Inverti ordine: passa a decrescente' : 'Inverti ordine: passa a crescente'}
-            title={`Ordina in ordine ${sortOrder === 'asc' ? 'decrescente' : 'crescente'}`}
-          >
-            <span aria-hidden="true">{sortOrder === 'asc' ? '⬆️' : '⬇️'}</span>
-          </button>
-        </div>
-        {editMode && (
-          <div className="flex gap-2">
-            <button
-              onClick={() => setSelectedItems(items.map(item => item.id))}
-              className="px-2 py-1 text-sm bg-blue-500 text-white rounded"
-            >
-              Seleziona tutti
-            </button>
-            <button
-              onClick={() => setSelectedItems([])}
-              className="px-2 py-1 text-sm bg-gray-500 text-white rounded"
-            >
-              Deseleziona tutti
-            </button>
-          </div>
-        )}
-      </div>
-      </>}
       {canEdit && (
         <>
           <NewItemModal
@@ -534,7 +410,7 @@ export default function GenericListPage() {
                       <h2 className={`text-lg font-semibold ${selectedItems.includes(inv.id) ? "dark:text-black" : "" }`}>{inv.name}</h2>
                     </div>
                     <p className="text-sm text-gray-500 dark:ext-gray-300 sm:ml-4 text-right sm:text-right w-full sm:w-auto">
-                      Creatore: {inv.owner.username} | Oggetti: {inv.item_count} | Ultima modifica: {new Date(inv.data_mod).toLocaleString()}{" "}
+                      Creatore: {inv.owner.username} | Oggetti: {inv.item_count} | Ultima modifica: {formatDateTime(inv.data_mod)}{" "}
                       <span className="whitespace-nowrap">· v{inv.version_num}</span>
                     </p>
                     {canManage && (
@@ -580,7 +456,7 @@ export default function GenericListPage() {
                     {inv.name}
                   </h2>
                   <p className="mt-1 text-xs text-gray-500 sm:text-sm">
-                    Creatore: {inv.owner.username} | Oggetti: {inv.item_count} | Ultima modifica: {new Date(inv.data_mod).toLocaleString()}{" "}
+                    Creatore: {inv.owner.username} | Oggetti: {inv.item_count} | Ultima modifica: {formatDateTime(inv.data_mod)}{" "}
                     <span className="whitespace-nowrap">· v{inv.version_num}</span>
                   </p>
                   {inv.matching_items && inv.matching_items.length > 0 && (
@@ -652,16 +528,37 @@ export default function GenericListPage() {
         </div>
       )}
       {qrTarget && <InventoryQrDialog name={qrTarget.name} path={qrTarget.path} onClose={() => setQrTarget(null)} />}
+      <ConfirmDialog
+        open={deleteTargets !== null}
+        title="Elimina elementi"
+        message={`Eliminare ${deleteTargets?.length ?? 0} ${isInventory ? 'inventari' : 'liste'} vuoti selezionati?`}
+        onClose={() => setDeleteTargets(null)}
+        onConfirm={() => {
+          const targets = deleteTargets ?? [];
+          setDeleteTargets(null);
+          void (async () => {
+            const deleted: number[] = [];
+            try {
+              for (const id of targets) {
+                if (isInventory) await deleteInventory(id);
+                else await deleteChecklist(id);
+                deleted.push(id);
+              }
+              setSelectedItems([]);
+              setEditMode(false);
+              showMessage('Eliminazione completata.', 'success');
+            } catch {
+              setSelectedItems((previous) => previous.filter((id) => !deleted.includes(id)));
+              showMessage(`Eliminazione interrotta: ${deleted.length} elementi eliminati. Riprova.`, 'error');
+            } finally {
+              setItems((previous) => previous.filter((item) => !deleted.includes(item.id)));
+            }
+          })();
+        }}
+      />
       {/* Dialog per la gestione accessi */}
       {permissionsTarget && (
-        <Dialog open={!!permissionsTarget} onClose={() => setPermissionsTarget(null)} className="relative z-50">
-          <div className="fixed inset-0 bg-black/30" aria-hidden="true" />
-          <div className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4">
-            <Dialog.Panel style={{ transform: `translateY(${permissionsSheetDrag.offset}px)`, transition: permissionsSheetDrag.isDragging ? 'none' : 'transform 220ms ease-out' }} className="max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-2xl dark:bg-gray-900 sm:max-w-xl sm:rounded-xl sm:p-6 sm:pb-6">
-              <button type="button" aria-label="Chiudi o trascina verso il basso" {...permissionsSheetDrag.gripProps} className="mx-auto mb-3 flex h-8 w-16 touch-none items-center justify-center sm:hidden"><span className="h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" /></button>
-              <Dialog.Title className="text-lg font-bold mb-4 dark:text-white">
-                Gestione Accessi – {permissionsTarget?.name}
-              </Dialog.Title>
+        <AppDialog open onClose={() => setPermissionsTarget(null)} title={`Gestione Accessi – ${permissionsTarget.name}`} size="xl">
               <div className="mb-4">
                 <label className="block font-medium mb-1">Utenti con accesso:</label>
                 <ul className="mb-2">
@@ -670,7 +567,7 @@ export default function GenericListPage() {
                       <span>{u.username}</span>
                       <span className="text-xs text-gray-500">({u.role?.name})</span>
                       <button
-                        className="ml-2 px-2 py-1 bg-red-500 text-white rounded text-xs"
+                        className={adminButton.danger}
                         onClick={async () => {
                           if (isInventory) await unshareInventoryWithUser(permissionsTarget!.id, u.username);
                           else await unshareChecklistWithUser(permissionsTarget!.id, u.username);
@@ -683,8 +580,9 @@ export default function GenericListPage() {
                 <div className="flex gap-2 mb-2">
                   <select
                     value={selectedUser}
+                    aria-label="Seleziona utente"
                     onChange={e => setSelectedUser(e.target.value)}
-                    className="border rounded p-1"
+                    className={adminControl}
                   >
                     <option value="">Seleziona utente</option>
                     {allUsers.filter(u => !accessUsers.some(a => a.username === u)).map(u => (
@@ -692,7 +590,7 @@ export default function GenericListPage() {
                     ))}
                   </select>
                   <button
-                    className="px-2 py-1 bg-green-600 text-white rounded"
+                    className={adminButton.primary}
                     onClick={async () => {
                       if (!selectedUser) return;
                       if (isInventory) await shareInventoryWithUser(permissionsTarget!.id, selectedUser);
@@ -710,7 +608,7 @@ export default function GenericListPage() {
                     <li key={g.name} className="flex items-center gap-2">
                       <span>{g.name}</span>
                       <button
-                        className="ml-2 px-2 py-1 bg-red-500 text-white rounded text-xs"
+                        className={adminButton.danger}
                         onClick={async () => {
                           const group = allGroups.find(gr => gr.name === g.name);
                           if (!group) return;
@@ -725,8 +623,9 @@ export default function GenericListPage() {
                 <div className="flex gap-2 mb-2">
                   <select
                     value={selectedGroupId ?? ''}
+                    aria-label="Seleziona gruppo"
                     onChange={e => setSelectedGroupId(Number(e.target.value))}
-                    className="border rounded p-1"
+                    className={adminControl}
                   >
                     <option value="">Seleziona gruppo</option>
                     {allGroups.filter(g => !accessGroups.some(a => a.name === g.name)).map(g => (
@@ -734,7 +633,7 @@ export default function GenericListPage() {
                     ))}
                   </select>
                   <button
-                    className="px-2 py-1 bg-green-600 text-white rounded"
+                    className={adminButton.primary}
                     onClick={async () => {
                       if (!selectedGroupId) return;
                       const group = allGroups.find(g => g.id === selectedGroupId);
@@ -750,12 +649,10 @@ export default function GenericListPage() {
               <div className="flex justify-end">
                 <button
                   onClick={() => setPermissionsTarget(null)}
-                  className="px-3 py-1 bg-gray-400 rounded hover:bg-gray-600"
+                  className={adminButton.secondary}
                 >Chiudi</button>
               </div>
-            </Dialog.Panel>
-          </div>
-        </Dialog>
+        </AppDialog>
       )}
       {/* Modale modifica nome */}
       <EditNameModal

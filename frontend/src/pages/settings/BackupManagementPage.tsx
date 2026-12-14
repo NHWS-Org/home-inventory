@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { isAxiosError } from "axios";
 import {
   listBackups,
   getBackupCompatibilityMap,
@@ -17,9 +16,14 @@ import {
 } from "../../api";
 import BackupScheduleManager from "./BackupScheduleManager";
 import BackupComparisonPanel from "./BackupComparisonPanel";
-import { useBottomSheetDrag } from "../../components/useBottomSheetDrag";
+import AppDialog from "../../components/AppDialog";
+import { adminButton, adminControl } from "../../components/adminStyles";
+import { useConfirmation } from "../../components/useConfirmation";
+import { getApiErrorMessage } from "../../utils/errorMessages";
+import { formatDateTime } from "../../utils/dateTime";
 
 export default function BackupManagementPage() {
+  const { confirm, dialog } = useConfirmation();
   const [backups, setBackups] = useState<{
     filename: string;
     legacy?: boolean;
@@ -100,8 +104,6 @@ export default function BackupManagementPage() {
       reason?: string;
     };
   } | null>(null);
-  const scheduleSheetDrag = useBottomSheetDrag(() => setShowScheduleModal(false));
-  const restoreSheetDrag = useBottomSheetDrag(() => setRestoreTarget(null));
 
   const revisionDisplay = (revision?: string | null): string => {
     if (!revision) return "n/d";
@@ -146,9 +148,9 @@ export default function BackupManagementPage() {
         try {
           const lastRunSetting = await getSetting("BACKUP_LAST_RUN");
           if (typeof lastRunSetting === "string") {
-            setLastRun(new Date(lastRunSetting).toLocaleString());
+            setLastRun(formatDateTime(lastRunSetting));
           } else if (lastRunSetting && typeof lastRunSetting === "object" && "value" in lastRunSetting) {
-            setLastRun(new Date(lastRunSetting.value).toLocaleString());
+            setLastRun(formatDateTime(lastRunSetting.value));
           }
         } catch (err) {
           console.error("Errore nel caricamento di BACKUP_LAST_RUN:", err);
@@ -286,11 +288,7 @@ export default function BackupManagementPage() {
       fetchBackups();
     } catch (error) {
       console.error("Errore nel caricamento del backup:", error);
-      setMessage(
-        isAxiosError<{ detail?: string }>(error) && typeof error.response?.data.detail === "string"
-          ? error.response.data.detail
-          : "Errore nel caricamento del backup."
-      );
+      setMessage(getApiErrorMessage(error, "Errore nel caricamento del backup."));
       setMessageType("error");
     } finally {
       setLoading(false);
@@ -307,7 +305,7 @@ export default function BackupManagementPage() {
       const result = await convertLegacyBackup(filename);
       setMessage(`Backup convertito in ${result.filename}. Sorgenti conservati.`);
       setMessageType("success");
-      if (window.confirm(`Conversione completata: ${result.filename}.\nVuoi eliminare i due file sorgenti ${filename} e ${filename}.meta.json? Annulla per conservarli.`)) {
+      if (await confirm({ title: "Elimina sorgenti legacy", message: `Conversione completata: ${result.filename}.\nVuoi eliminare i due file sorgenti ${filename} e ${filename}.meta.json? Annulla per conservarli.` }) === true) {
         try {
           await deleteLegacyBackup(filename);
           setMessage(`Backup convertito in ${result.filename}. File sorgenti eliminati.`);
@@ -319,8 +317,7 @@ export default function BackupManagementPage() {
       }
     } catch (error) {
       console.error("Errore nella conversione del backup legacy:", error);
-      setMessage(isAxiosError<{ detail?: string }>(error) && typeof error.response?.data.detail === "string"
-        ? error.response.data.detail : "Errore nella conversione del backup legacy.");
+      setMessage(getApiErrorMessage(error, "Errore nella conversione del backup legacy."));
       setMessageType("error");
     } finally {
       await fetchBackups();
@@ -329,9 +326,9 @@ export default function BackupManagementPage() {
   };
 
   const deleteBackupLocal = async (filename: string, legacy = false) => {
-    if (!window.confirm(legacy
+    if (await confirm({ title: "Elimina backup", message: legacy
       ? `Eliminare i file sorgenti ${filename} e ${filename}.meta.json?`
-      : `Sei sicuro di voler eliminare il backup ${filename}?`)) return;
+      : `Sei sicuro di voler eliminare il backup ${filename}?` }) !== true) return;
     setLoading(true);
     try {
       if (legacy) await deleteLegacyBackup(filename);
@@ -371,7 +368,7 @@ export default function BackupManagementPage() {
 
   const deleteSelectedBackups = async () => {
     if (selectedBackupNames.length === 0) return;
-    if (!window.confirm(`Sei sicuro di voler eliminare ${selectedBackupNames.length} backup selezionati?`)) return;
+    if (await confirm({ title: "Elimina backup", message: `Sei sicuro di voler eliminare ${selectedBackupNames.length} backup selezionati?` }) !== true) return;
 
     setLoading(true);
     try {
@@ -411,16 +408,18 @@ export default function BackupManagementPage() {
   };
 
   const restoreBackupAdvancedLocal = async (filename: string) => {
-    const overwriteUsersRoles = window.confirm("Vuoi sovrascrivere anche utenti e ruoli?");
-    const overwriteSettings = window.confirm("Vuoi sovrascrivere anche i settings?");
+    const overwriteUsersRoles = await confirm({ title: "Ripristino avanzato", message: "Vuoi sovrascrivere anche utenti e ruoli?", confirmLabel: "Sì", cancelLabel: "No" });
+    if (overwriteUsersRoles === null) return false;
+    const overwriteSettings = await confirm({ title: "Ripristino avanzato", message: "Vuoi sovrascrivere anche i settings?", confirmLabel: "Sì", cancelLabel: "No" });
+    if (overwriteSettings === null) return false;
 
     let overwriteAdmin = false;
     if (overwriteUsersRoles) {
-      overwriteAdmin = window.confirm("Per sovrascrivere utenti/ruoli devi sovrascrivere anche admin. Confermi?");
+      overwriteAdmin = await confirm({ title: "Ripristino amministratore", message: "Per sovrascrivere utenti/ruoli devi sovrascrivere anche admin. Confermi?", confirmLabel: "Sì", cancelLabel: "No" }) === true;
       if (!overwriteAdmin) {
         setMessage("Ripristino avanzato annullato: senza sovrascrivere admin non è possibile sovrascrivere utenti/ruoli.");
         setMessageType("error");
-        return;
+        return false;
       }
     }
 
@@ -441,23 +440,23 @@ export default function BackupManagementPage() {
     } finally {
       setLoading(false);
     }
+    return true;
   };
 
   const handleRestoreBaseFromModal = async () => {
     if (!restoreTarget) return;
-    if (!window.confirm(`Confermi il ripristino BASE del backup ${restoreTarget.filename}?`)) return;
+    if (await confirm({ title: "Ripristino base", message: `Confermi il ripristino BASE del backup ${restoreTarget.filename}?`, confirmLabel: "Ripristina" }) !== true) return;
     await restoreBackupLocal(restoreTarget.filename);
     setRestoreTarget(null);
   };
 
   const handleRestoreAdvancedFromModal = async () => {
     if (!restoreTarget) return;
-    if (!window.confirm(`Confermi il ripristino AVANZATO del backup ${restoreTarget.filename}?`)) return;
-    await restoreBackupAdvancedLocal(restoreTarget.filename);
-    setRestoreTarget(null);
+    if (await confirm({ title: "Ripristino avanzato", message: `Confermi il ripristino AVANZATO del backup ${restoreTarget.filename}?`, confirmLabel: "Ripristina" }) !== true) return;
+    if (await restoreBackupAdvancedLocal(restoreTarget.filename)) setRestoreTarget(null);
   };
 
-  const giorniSettimana = ["Domenica", "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato"];
+  const giorniSettimana = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"];
 
   return (
     <div className="min-w-0 max-w-full space-y-4 overflow-x-hidden p-4">
@@ -470,7 +469,7 @@ export default function BackupManagementPage() {
               {scheduleConfig && scheduleConfig.frequency !== "none"
                 ? `Attivo - Frequenza: ${scheduleConfig.frequency} ${
                     scheduleConfig.frequency === "hourly"
-                      ? `ogni ${scheduleConfig.interval_minutes ?? 60} minuti`
+                      ? `al minuto ${String(scheduleConfig.interval_minutes ?? 0).padStart(2, "0")} di ogni ora`
                       : scheduleConfig.frequency === "daily"
                         ? `alle ${scheduleConfig.interval_hours?.toString().padStart(2, "0")}:${scheduleConfig.interval_minutes?.toString().padStart(2, "0")}`
                         : scheduleConfig.frequency === "weekly"
@@ -484,7 +483,7 @@ export default function BackupManagementPage() {
           </div>
           <button
             onClick={() => setShowScheduleModal(true)}
-            className="mt-2 sm:mt-0 px-3 py-1 bg-yellow-600 text-white rounded hover:bg-yellow-700"
+            className={`${adminButton.secondary} mt-2 sm:mt-0`}
           >
             Modifica Schedulazione
           </button>
@@ -499,7 +498,7 @@ export default function BackupManagementPage() {
             setSelectedFile(e.target.files ? e.target.files[0] : null);
             setSelectedMetadataFile(null);
           }}
-          className="border border-gray-300 dark:border-gray-600 dark:bg-gray-800 rounded p-1"
+          className={`${adminControl} py-2`}
         />
         {selectedFile?.name.endsWith(".sql") && (
           <label className="text-sm">
@@ -508,14 +507,14 @@ export default function BackupManagementPage() {
               type="file"
               accept=".json"
               onChange={(e) => setSelectedMetadataFile(e.target.files?.[0] ?? null)}
-              className="block border border-gray-300 dark:border-gray-600 dark:bg-gray-800 rounded p-1"
+              className={`${adminControl} mt-1 py-2`}
             />
           </label>
         )}
         <button
           onClick={uploadBackupLocal}
           disabled={loading || !selectedFile}
-          className="px-3 py-1 bg-purple-600 text-white rounded hover:bg-purple-700 disabled:opacity-50"
+          className={adminButton.secondary}
         >
           Carica Backup
           {loading && <span className="ml-2 animate-spin">⏳</span>}
@@ -528,7 +527,7 @@ export default function BackupManagementPage() {
       <button
         onClick={createBackupLocal}
         disabled={loading}
-        className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+        className={adminButton.primary}
       >
         Crea Backup
         {loading && <span className="ml-2 animate-spin">⏳</span>}
@@ -618,7 +617,7 @@ export default function BackupManagementPage() {
             onKeyDown={(e) => {
               if (e.key === "Escape") setFilterText("");
             }}
-            className="border border-gray-300 dark:border-gray-600 dark:bg-gray-800 rounded p-1 w-full sm:w-64"
+            className={`${adminControl} sm:w-64`}
           />
         </div>
         <div>
@@ -626,7 +625,7 @@ export default function BackupManagementPage() {
           <select
             value={backupTypeFilter}
             onChange={(e) => setBackupTypeFilter(e.target.value as "all" | "manual" | "auto" | "uploaded")}
-            className="border border-gray-300 dark:border-gray-600 dark:bg-gray-800 rounded px-2 py-1"
+            className={adminControl}
           >
             <option value="all">Tutti</option>
             <option value="manual">Manuali</option>
@@ -639,7 +638,7 @@ export default function BackupManagementPage() {
           <select
             value={sortField}
             onChange={(e) => setSortField(e.target.value as "filename" | "modified" | "size")}
-            className="border border-gray-300 dark:border-gray-600 dark:bg-gray-800 rounded px-2 py-1"
+            className={adminControl}
           >
             <option value="modified">Data</option>
             <option value="filename">Nome</option>
@@ -647,7 +646,8 @@ export default function BackupManagementPage() {
           </select>
           <button
             onClick={() => setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"))}
-            className="ml-2 px-2 py-1 border border-gray-300 dark:border-gray-600 dark:bg-gray-800 rounded"
+            className={`${adminButton.secondary} mt-2`}
+            aria-label={sortDirection === "asc" ? "Ordine crescente" : "Ordine decrescente"}
           >
             {sortDirection === "asc" ? "↑" : "↓"}
           </button>
@@ -657,41 +657,41 @@ export default function BackupManagementPage() {
       <div className="flex flex-wrap items-center gap-2">
         <button
           onClick={selectAllDisplayed}
-          className="px-3 py-1 bg-gray-200 dark:bg-gray-700 rounded hover:bg-gray-300 dark:hover:bg-gray-600 text-sm"
+          className={adminButton.secondary}
         >
           Seleziona tutti (visibili)
         </button>
         <button
           onClick={clearSelection}
-          className="px-3 py-1 bg-gray-200 dark:bg-gray-700 rounded hover:bg-gray-300 dark:hover:bg-gray-600 text-sm"
+          className={adminButton.secondary}
         >
           Deseleziona
         </button>
         <button
           onClick={downloadSelectedBackups}
           disabled={selectedBackupNames.length === 0}
-          className="px-3 py-1 bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+          className={adminButton.secondary}
         >
           Scarica selezionati ({selectedBackupNames.length})
         </button>
         <button
           onClick={deleteSelectedBackups}
           disabled={selectedBackupNames.length === 0}
-          className="px-3 py-1 bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+          className={adminButton.danger}
         >
           Elimina selezionati ({selectedBackupNames.length})
         </button>
         <button
           onClick={() => setComparison({ before: selectedBackupNames[0], after: null })}
           disabled={loading || selectedBackupNames.length !== 1}
-          className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+          className={adminButton.secondary}
         >
           Confronta con DB corrente (1 selezionato)
         </button>
         <button
           onClick={() => setComparison({ before: selectedBackupNames[0], after: selectedBackupNames[1] })}
           disabled={loading || selectedBackupNames.length !== 2}
-          className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+          className={adminButton.secondary}
         >
           Confronta 2 backup selezionati
         </button>
@@ -733,7 +733,7 @@ export default function BackupManagementPage() {
                     {isUploaded && <span className="inline-block text-xs font-semibold text-blue-800 bg-blue-100 dark:bg-blue-900/50 dark:text-blue-200 rounded px-2 py-0.5 ml-2">Caricato</span>}
                   </div>
                   <div className="text-sm text-gray-600 dark:text-gray-400">
-                    {(backup.size / 1024).toFixed(2)} KB - {new Date(backup.modified).toLocaleString()}
+                    {(backup.size / 1024).toFixed(2)} KB - {formatDateTime(backup.modified)}
                   </div>
                   <div className="mt-1 space-y-1 break-words text-xs text-gray-600 dark:text-gray-300">
                     <div>
@@ -773,7 +773,7 @@ export default function BackupManagementPage() {
                     {backup.metadata?.created_at && (
                       <div>
                         <span className="font-semibold">Creato (meta):</span>{" "}
-                        {new Date(backup.metadata.created_at).toLocaleString()}
+                        {formatDateTime(backup.metadata.created_at)}
                       </div>
                     )}
                     </>}
@@ -785,12 +785,12 @@ export default function BackupManagementPage() {
                     <button
                       onClick={() => convertLegacyBackupLocal(backup.filename)}
                       disabled={loading || !backup.has_metadata}
-                      className="px-2 py-1 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+                      className={adminButton.primary}
                     >Converti</button>
                   ) : <>
                   <button
                     onClick={() => downloadBackupLocal(backup.filename)}
-                    className="px-2 py-1 text-sm bg-green-600 text-white rounded hover:bg-green-700"
+                    className={adminButton.secondary}
                   >
                     Scarica
                   </button>
@@ -807,7 +807,7 @@ export default function BackupManagementPage() {
                         restore_compatibility: backup.restore_compatibility,
                       })
                     }
-                    className="px-2 py-1 text-sm bg-blue-600 text-white rounded hover:bg-blue-700"
+                    className={adminButton.primary}
                   >
                     Ripristina
                   </button>
@@ -815,7 +815,7 @@ export default function BackupManagementPage() {
                   <button
                     onClick={() => deleteBackupLocal(backup.filename, backup.legacy)}
                     disabled={loading}
-                    className="px-2 py-1 text-sm bg-red-600 text-white rounded hover:bg-red-700"
+                    className={adminButton.danger}
                   >
                     Elimina
                   </button>
@@ -825,33 +825,30 @@ export default function BackupManagementPage() {
           })}
       </ul>
       {showScheduleModal && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 sm:items-center sm:p-4">
-          <div style={{ transform: `translateY(${scheduleSheetDrag.offset}px)`, transition: scheduleSheetDrag.isDragging ? 'none' : 'transform 220ms ease-out' }} className="max-h-[90dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-2xl dark:bg-gray-900 sm:max-w-lg sm:rounded-xl sm:p-4 sm:pb-4">
-            <button type="button" aria-label="Chiudi o trascina verso il basso" {...scheduleSheetDrag.gripProps} className="mx-auto mb-3 flex h-8 w-16 touch-none items-center justify-center sm:hidden"><span className="h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" /></button>
+        <AppDialog open onClose={() => setShowScheduleModal(false)} title="Schedulazione backup" size="lg">
             <BackupScheduleManager
               currentConfig={scheduleConfig}
-              onSaved={() => {
+              onSaved={(schedule) => {
+                setScheduleConfig(schedule);
                 setShowScheduleModal(false);
+                setMessage("Schedulazione aggiornata!");
+                setMessageType("success");
                 fetchBackups();
               }}
             />
             <div className="text-right mt-4">
               <button
                 onClick={() => setShowScheduleModal(false)}
-                className="px-3 py-1 bg-gray-500 text-white rounded hover:bg-gray-600"
+                className={adminButton.secondary}
               >
                 Chiudi
               </button>
             </div>
-          </div>
-        </div>
+        </AppDialog>
       )}
 
       {restoreTarget && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 sm:items-center sm:p-4">
-          <div style={{ transform: `translateY(${restoreSheetDrag.offset}px)`, transition: restoreSheetDrag.isDragging ? 'none' : 'transform 220ms ease-out' }} className="max-h-[92dvh] w-full space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-2xl dark:bg-gray-900 sm:max-w-xl sm:rounded-xl sm:p-4 sm:pb-4">
-            <button type="button" aria-label="Chiudi o trascina verso il basso" {...restoreSheetDrag.gripProps} className="mx-auto mb-3 flex h-8 w-16 touch-none items-center justify-center sm:hidden"><span className="h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" /></button>
-            <h3 className="text-lg font-semibold">Ripristino backup</h3>
+        <AppDialog open onClose={() => setRestoreTarget(null)} title="Ripristino backup" size="xl">
             <p className="text-sm break-all">
               <span className="font-semibold">File:</span> {restoreTarget.filename}
             </p>
@@ -868,7 +865,7 @@ export default function BackupManagementPage() {
               </p>
               <p>
                 <span className="font-semibold">Creato (meta):</span>{" "}
-                {restoreTarget.metadata?.created_at ? new Date(restoreTarget.metadata.created_at).toLocaleString() : "n/d"}
+                {formatDateTime(restoreTarget.metadata?.created_at)}
               </p>
               <p>
                 <span className="font-semibold">Ripristinabile:</span>{" "}
@@ -910,27 +907,27 @@ export default function BackupManagementPage() {
               <button
                 onClick={handleRestoreBaseFromModal}
                 disabled={!restoreTarget.restorable_on_current_db}
-                className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700"
+                className={adminButton.primary}
               >
                 Base (dati core)
               </button>
               <button
                 onClick={handleRestoreAdvancedFromModal}
                 disabled={!restoreTarget.restorable_on_current_db}
-                className="px-3 py-1 bg-purple-600 text-white rounded hover:bg-purple-700"
+                className={adminButton.secondary}
               >
                 Avanzato (con opzioni)
               </button>
               <button
                 onClick={() => setRestoreTarget(null)}
-                className="px-3 py-1 bg-gray-500 text-white rounded hover:bg-gray-600"
+                className={adminButton.secondary}
               >
                 Annulla
               </button>
             </div>
-          </div>
-        </div>
+        </AppDialog>
       )}
+      {dialog}
     </div>
   );
 }

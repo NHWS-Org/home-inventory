@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { adminButton, adminControl } from "../../components/adminStyles";
 import {
   getInventoryAuditLogs,
   getItemAuditLogs,
@@ -10,6 +11,7 @@ import {
   getChecklists,
 } from "../../api";
 import { User, InventoryVersion, ItemVersion } from "../../types";
+import { formatDateTime } from "../../utils/dateTime";
 import {
   parseDiffEntries,
   getInventoryTypeIcon,
@@ -243,12 +245,12 @@ export default function AuditLogPage() {
             min={1}
             value={retentionDays}
             onChange={(e) => setRetentionDays(e.target.value)}
-            className="border rounded px-2 py-1 w-36"
+            className={`${adminControl} sm:w-36`}
           />
           <span className="text-sm text-gray-600 dark:text-gray-300">giorni</span>
           <button
             onClick={saveRetention}
-            className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700"
+            className={adminButton.primary}
           >
             Salva
           </button>
@@ -262,7 +264,7 @@ export default function AuditLogPage() {
           <select
             value={target}
             onChange={(e) => setTarget(e.target.value as TargetFilter)}
-            className="border rounded px-2 py-1"
+            className={`${adminControl} sm:w-auto`}
           >
             <option value="ALL">Tutti</option>
             <option value="ITEMS">Solo item</option>
@@ -272,7 +274,7 @@ export default function AuditLogPage() {
           <select
             value={selectedInventoryId}
             onChange={(e) => setSelectedInventoryId(e.target.value)}
-            className="border rounded px-2 py-1"
+            className={`${adminControl} sm:w-auto`}
           >
             <option value="">Inventario/Lista: tutti</option>
             {inventories.map((inv) => (
@@ -285,7 +287,7 @@ export default function AuditLogPage() {
           <select
             value={operation}
             onChange={(e) => setOperation(e.target.value as OperationFilter)}
-            className="border rounded px-2 py-1"
+            className={`${adminControl} sm:w-auto`}
           >
             <option value="">Operazioni: tutte</option>
             <option value="CREATE">CREATE</option>
@@ -296,7 +298,7 @@ export default function AuditLogPage() {
           <select
             value={selectedUserId}
             onChange={(e) => onChangeSelectedUser(e.target.value)}
-            className="border rounded px-2 py-1"
+            className={`${adminControl} sm:w-auto`}
           >
             <option value="">Utente: tutti</option>
             {users.map((user) => (
@@ -309,7 +311,7 @@ export default function AuditLogPage() {
           <select
             value={userScope}
             onChange={(e) => onChangeUserScope(e.target.value as UserScopeFilter)}
-            className="border rounded px-2 py-1"
+            className={`${adminControl} sm:w-auto`}
           >
             <option value="">Stato utente: tutti</option>
             <option value="active">Solo utente esistente</option>
@@ -319,7 +321,7 @@ export default function AuditLogPage() {
 
           <button
             onClick={loadLogs}
-            className="px-3 py-1 bg-purple-500 text-white rounded hover:bg-purple-600"
+            className={adminButton.secondary}
           >
             Aggiorna
           </button>
@@ -332,7 +334,7 @@ export default function AuditLogPage() {
               type="datetime-local"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
-              className="border rounded px-2 py-1"
+              className={adminControl}
             />
           </div>
           <div className="flex flex-col">
@@ -341,7 +343,7 @@ export default function AuditLogPage() {
               type="datetime-local"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
-              className="border rounded px-2 py-1"
+              className={adminControl}
             />
           </div>
           <button
@@ -349,7 +351,7 @@ export default function AuditLogPage() {
               setFromDate("");
               setToDate("");
             }}
-            className="px-3 py-1 bg-gray-500 text-white rounded hover:bg-gray-600"
+            className={adminButton.secondary}
           >
             Reset periodo
           </button>
@@ -358,25 +360,25 @@ export default function AuditLogPage() {
         <div className="flex flex-wrap gap-2">
           <button
             onClick={() => applyPreset("24h")}
-            className="px-3 py-1 bg-gray-200 dark:bg-gray-700 rounded hover:bg-gray-300 dark:hover:bg-gray-600 text-sm"
+            className={adminButton.secondary}
           >
             Ultime 24h
           </button>
           <button
             onClick={() => applyPreset("7d")}
-            className="px-3 py-1 bg-gray-200 dark:bg-gray-700 rounded hover:bg-gray-300 dark:hover:bg-gray-600 text-sm"
+            className={adminButton.secondary}
           >
             Ultimi 7 giorni
           </button>
           <button
             onClick={() => applyPreset("30d")}
-            className="px-3 py-1 bg-gray-200 dark:bg-gray-700 rounded hover:bg-gray-300 dark:hover:bg-gray-600 text-sm"
+            className={adminButton.secondary}
           >
             Ultimi 30 giorni
           </button>
           <button
             onClick={() => applyPreset("all")}
-            className="px-3 py-1 bg-gray-200 dark:bg-gray-700 rounded hover:bg-gray-300 dark:hover:bg-gray-600 text-sm"
+            className={adminButton.secondary}
           >
             Tutto
           </button>
@@ -403,7 +405,7 @@ export default function AuditLogPage() {
                 <tbody>
                   {sortedItemLogs.map((log) => (
                     <tr key={`item-${log.id}`} className="border-t">
-                      <td className="p-2">{new Date(log.changed_at).toLocaleString()}</td>
+                      <td className="p-2">{formatDateTime(log.changed_at)}</td>
                       <td className="p-2">{log.operation}</td>
                       <td className="p-2">
                         {(() => {
@@ -448,7 +450,7 @@ export default function AuditLogPage() {
                 <tbody>
                   {sortedInventoryLogs.map((log) => (
                     <tr key={`inv-${log.id}`} className="border-t">
-                      <td className="p-2">{new Date(log.changed_at).toLocaleString()}</td>
+                      <td className="p-2">{formatDateTime(log.changed_at)}</td>
                       <td className="p-2">{log.operation}</td>
                       <td className="p-2">
                         {(() => {

@@ -1,52 +1,33 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Dialog } from '@headlessui/react';
-import { useBottomSheetDrag } from './useBottomSheetDrag';
 import ItemSelectionList from './ItemSelectionList';
+import AppDialog from './AppDialog';
+import ConfirmDialog from './ConfirmDialog';
+import { adminButton, adminControl } from './adminStyles';
 import {
   createAssignment, createItem, deleteAssignment, deleteItem, getAssignmentsBySource,
   getChecklists, getInventories, getInventoryItems, updateAssignment,
 } from '../api';
 import type { Assignment, AssignmentSummary, InventoryItem, Item } from '../types';
+import { getApiErrorMessage as errorMessage } from '../utils/errorMessages';
 
 export const ASSIGNMENTS_CHANGED_EVENT = 'barcode-items-changed';
 const notifyChanged = () => window.dispatchEvent(new Event(ASSIGNMENTS_CHANGED_EVENT));
 
 type Named = { id: number; name: string };
 
-function errorMessage(err: unknown): string {
-  const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
-  return typeof detail === 'string' ? detail : 'Operazione non riuscita';
-}
-
 function Shell({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  const sheetDrag = useBottomSheetDrag(onClose);
-
   return (
-    <Dialog open onClose={onClose} className="relative z-[70]">
-      <div className="fixed inset-0 bg-black/40" aria-hidden="true" />
-      <div className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4">
-        <Dialog.Panel
-          style={{ transform: `translateY(${sheetDrag.offset}px)`, transition: sheetDrag.isDragging ? 'none' : 'transform 220ms ease-out' }}
-          className="max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-2xl dark:bg-gray-800 dark:text-gray-100 sm:max-w-md sm:rounded-2xl sm:p-6"
-        >
-          <button type="button" aria-label="Chiudi o trascina verso il basso" {...sheetDrag.gripProps} className="mx-auto mb-3 flex h-8 w-16 touch-none items-center justify-center sm:hidden">
-            <span className="h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" />
-          </button>
-          <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
-          {children}
-        </Dialog.Panel>
-      </div>
-    </Dialog>
+    <AppDialog open onClose={onClose} title={title}>{children}</AppDialog>
   );
 }
 
 function QtyStepper({ value, onChange, max }: { value: number; onChange: (v: number) => void; max?: number }) {
   return (
     <div className="grid w-full grid-cols-3 gap-2">
-      <button type="button" aria-label="Diminuisci quantità" className="min-h-12 w-full rounded bg-gray-300 text-xl text-gray-900 dark:bg-gray-600 dark:text-gray-100"
+      <button type="button" aria-label="Diminuisci quantità" className={`${adminButton.secondary} w-full text-xl`}
         onClick={() => onChange(Math.max(1, value - 1))}>−</button>
-      <span className="flex min-h-12 items-center justify-center rounded border border-gray-300 text-xl font-semibold dark:border-gray-600">{value}</span>
-      <button type="button" aria-label="Aumenta quantità" className="min-h-12 w-full rounded bg-gray-300 text-xl text-gray-900 disabled:opacity-40 dark:bg-gray-600 dark:text-gray-100"
+      <span className="flex min-h-11 items-center justify-center rounded-xl border border-gray-300 text-xl font-semibold dark:border-gray-600">{value}</span>
+      <button type="button" aria-label="Aumenta quantità" className={`${adminButton.secondary} w-full text-xl`}
         disabled={max != null && value >= max}
         onClick={() => onChange(max != null ? Math.min(max, value + 1) : value + 1)}>+</button>
     </div>
@@ -58,12 +39,12 @@ function Actions({ onClose, onConfirm, label, busy, disabled }: {
 }) {
   return (
     <div className={`grid w-full gap-2 pt-1 ${onConfirm ? 'grid-cols-2' : 'grid-cols-1'}`}>
-      <button type="button" onClick={onClose} className="min-h-12 w-full rounded-xl bg-gray-300 px-3 font-medium text-gray-900 dark:bg-gray-600 dark:text-gray-100">
+      <button type="button" onClick={onClose} className={`${adminButton.secondary} w-full`}>
         {onConfirm ? 'Annulla' : 'Chiudi'}
       </button>
       {onConfirm && (
         <button type="button" onClick={onConfirm} disabled={busy || disabled}
-          className="min-h-12 w-full rounded-xl bg-blue-600 px-3 font-medium text-white disabled:opacity-50">
+          className={`${adminButton.primary} w-full`}>
           {busy ? '...' : label}
         </button>
       )}
@@ -114,7 +95,7 @@ export function AssignToListDialog({ item, onClose }: { item: Item; onClose: () 
   return (
     <Shell title={`Assegna "${item.name}" a una lista`} onClose={onClose}>
       <select value={listId ?? ''} onChange={(e) => setListId(e.target.value ? Number(e.target.value) : null)}
-        className="w-full rounded border border-gray-300 bg-white p-3 text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100">
+        className={adminControl}>
         <option value="">Scegli la lista…</option>
         {lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
       </select>
@@ -198,9 +179,9 @@ export function InventoryPickerDialog({ onClose, onPick }: {
   return (
     <Shell title="Scegli da inventario" onClose={onClose}>
       <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cerca item in tutti gli inventari…"
-        className="w-full rounded border border-gray-300 bg-white p-3 text-gray-900 placeholder:text-gray-500 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 dark:placeholder:text-gray-400" />
+        className={adminControl} />
       <select value={inventoryId ?? ''} onChange={(e) => setInventoryId(e.target.value ? Number(e.target.value) : null)}
-        className="w-full rounded border border-gray-300 bg-white p-3 text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100">
+        className={adminControl}>
         <option value="">Tutti gli inventari</option>
         {inventories.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
       </select>
@@ -293,12 +274,12 @@ export function ListLinkField({ current, onPick, onClear, onClearAndDelete }: {
           </div>
           <div className={`grid w-full gap-2 ${onClearAndDelete ? 'grid-cols-2' : 'grid-cols-1'}`}>
             <button type="button" disabled={busy} onClick={() => run(onClear)}
-              className="min-h-12 w-full rounded-xl border border-gray-400 px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-500 dark:text-gray-100 dark:hover:bg-gray-700">
+              className={`${adminButton.secondary} w-full`}>
               Scollega, mantieni nella lista
             </button>
             {onClearAndDelete && (
               <button type="button" disabled={busy} onClick={() => run(onClearAndDelete)}
-                className="min-h-12 w-full rounded-xl border border-red-500 px-3 py-2 text-sm font-medium text-red-600 disabled:opacity-50">
+                className={`${adminButton.danger} w-full`}>
                 Scollega e cancella dalla lista
               </button>
             )}
@@ -306,7 +287,7 @@ export function ListLinkField({ current, onPick, onClear, onClearAndDelete }: {
           {error && <p className="text-sm text-red-600">{error}</p>}
         </>
       ) : (
-        <button type="button" onClick={() => setOpen(true)} className="min-h-12 w-full rounded-xl bg-gray-200 px-3 py-2 font-medium text-gray-900 dark:bg-gray-700 dark:text-gray-100">
+        <button type="button" onClick={() => setOpen(true)} className={`${adminButton.secondary} w-full`}>
           📥 Collega a un item di inventario
         </button>
       )}
@@ -325,6 +306,7 @@ export function EditAssignmentDialog({ assignment, listItemId, onClose }: { assi
   const [qty, setQty] = useState(assignment.qty);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'unlink' | 'delete' | null>(null);
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -359,21 +341,29 @@ export function EditAssignmentDialog({ assignment, listItemId, onClose }: { assi
       />
       {error && <p className="text-sm text-red-600">{error}</p>}
       <button type="button" disabled={busy}
-        onClick={() => { if (window.confirm('Scollegare la riga dall\'inventario?')) run(() => deleteAssignment(assignment.id)); }}
-        className="w-full rounded border border-red-500 text-red-600 py-2">
+        onClick={() => setConfirmAction('unlink')}
+        className={`w-full ${adminButton.danger}`}>
         Scollega dall'inventario
       </button>
       <button type="button" disabled={busy}
-        onClick={() => {
-          if (window.confirm('Scollegare e cancellare questo item dalla lista?')) {
-            run(() => deleteItem(listItemId));
-          }
-        }}
-        className="w-full rounded border border-red-700 text-red-700 py-2">
+        onClick={() => setConfirmAction('delete')}
+        className={`w-full ${adminButton.danger}`}>
         Scollega e cancella item dalla lista
       </button>
       <Actions onClose={onClose} onConfirm={() => run(() => updateAssignment(assignment.id, qty))}
         label="Salva" busy={busy} disabled={qty === assignment.qty} />
+      <ConfirmDialog
+        open={confirmAction !== null}
+        title={confirmAction === 'delete' ? 'Elimina item dalla lista' : 'Scollega item'}
+        message={confirmAction === 'delete' ? 'Scollegare e cancellare questo item dalla lista?' : "Scollegare la riga dall'inventario?"}
+        confirmLabel={confirmAction === 'delete' ? 'Elimina' : 'Scollega'}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={() => {
+          if (confirmAction === 'unlink') void run(() => deleteAssignment(assignment.id));
+          if (confirmAction === 'delete') void run(() => deleteItem(listItemId));
+          setConfirmAction(null);
+        }}
+      />
     </Shell>
   );
 }
@@ -382,6 +372,7 @@ export function EditAssignmentDialog({ assignment, listItemId, onClose }: { assi
 export function SourceAssignmentsDialog({ item, onClose }: { item: Item; onClose: () => void }) {
   const [rows, setRows] = useState<Assignment[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{ type: 'unlink' | 'delete'; row: Assignment } | null>(null);
   useEffect(() => {
     getAssignmentsBySource(item.id).then(setRows).catch(() => setRows([]));
   }, [item.id]);
@@ -407,7 +398,6 @@ export function SourceAssignmentsDialog({ item, onClose }: { item: Item; onClose
   };
 
   const remove = async (row: Assignment) => {
-    if (!window.confirm(`Rimuovere l'assegnazione da "${row.list_name}"?`)) return;
     setError(null);
     try {
       await deleteAssignment(row.id);
@@ -419,7 +409,6 @@ export function SourceAssignmentsDialog({ item, onClose }: { item: Item; onClose
   };
 
   const deleteListItem = async (row: Assignment) => {
-    if (!window.confirm(`Cancellare "${row.list_item_name ?? row.list_name}" dalla lista?`)) return;
     setError(null);
     try {
       await deleteItem(row.list_item_id);
@@ -459,8 +448,8 @@ export function SourceAssignmentsDialog({ item, onClose }: { item: Item; onClose
               <button type="button" className="h-9 w-9 rounded bg-gray-300 text-gray-900 disabled:opacity-40 dark:bg-gray-600 dark:text-gray-100"
                 disabled={r.qty >= r.qty + Math.max(0, r.source_net_qty ?? 0)}
                 onClick={() => change(r, r.qty + 1)}>+</button>
-              <button type="button" className="h-9 rounded border border-gray-400 px-2 text-xs text-gray-800 hover:bg-gray-100 dark:border-gray-500 dark:text-gray-100 dark:hover:bg-gray-700" onClick={() => remove(r)} title="Scollega">Scollega</button>
-              <button type="button" className="h-9 px-2 rounded bg-red-600 text-white text-xs" onClick={() => deleteListItem(r)} title="Cancella item dalla lista" aria-label="Cancella item dalla lista">🗑️</button>
+              <button type="button" className="h-9 rounded border border-gray-400 px-2 text-xs text-gray-800 hover:bg-gray-100 dark:border-gray-500 dark:text-gray-100 dark:hover:bg-gray-700" onClick={() => setConfirmAction({ type: 'unlink', row: r })} title="Scollega">Scollega</button>
+              <button type="button" className={adminButton.dangerIcon} onClick={() => setConfirmAction({ type: 'delete', row: r })} title="Cancella item dalla lista" aria-label="Cancella item dalla lista">🗑️</button>
             </span>
           </li>
         ))}
@@ -468,6 +457,20 @@ export function SourceAssignmentsDialog({ item, onClose }: { item: Item; onClose
       </ul>
       {error && <p className="text-sm text-red-600">{error}</p>}
       <Actions onClose={onClose} />
+      <ConfirmDialog
+        open={confirmAction !== null}
+        title={confirmAction?.type === 'delete' ? 'Elimina item dalla lista' : 'Scollega assegnazione'}
+        message={confirmAction?.type === 'delete'
+          ? `Cancellare "${confirmAction.row.list_item_name ?? confirmAction.row.list_name}" dalla lista?`
+          : `Rimuovere l'assegnazione da "${confirmAction?.row.list_name ?? ''}"?`}
+        confirmLabel={confirmAction?.type === 'delete' ? 'Elimina' : 'Scollega'}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={() => {
+          if (confirmAction?.type === 'delete') void deleteListItem(confirmAction.row);
+          if (confirmAction?.type === 'unlink') void remove(confirmAction.row);
+          setConfirmAction(null);
+        }}
+      />
     </Shell>
   );
 }

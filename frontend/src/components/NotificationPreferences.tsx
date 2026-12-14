@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { FiBell, FiBellOff, FiInbox } from "react-icons/fi";
 import { getNotificationPreferences, notificationLabels, notifyInboxChanged, saveNotificationPreference, type NotificationPreference } from "../notificationsApi";
 import { getTriggerSubscriptions, getTriggers, saveTriggerSubscription, type TriggerResponse, type TriggerSubscription } from "../filtersApi";
+import { adminButton } from "./adminStyles";
 
 const modes = [
   { value: "off", label: "Disattivate", Icon: FiBellOff },
@@ -104,7 +105,7 @@ export default function NotificationPreferences() {
       <p className="text-sm">Solo per modifiche di altri utenti a inventari e liste che puoi modificare. Quantità e spunte sono notificate dopo 45 secondi dall'ultima modifica; i dettagli includono nome, descrizione, barcode e metadati.</p>
       {loading && <p role="status">Caricamento...</p>}
       {error && <p role="alert">{error}</p>}
-      {error && <button type="button" disabled={busy || loading} onClick={() => void load()} className="min-h-11 rounded border px-3">Ricarica preferenze</button>}
+      {error && <button type="button" disabled={busy || loading} onClick={() => void load()} className={adminButton.secondary}>Ricarica preferenze</button>}
       <div className="grid gap-3 xl:grid-cols-3">
         {rows.map(row => (
           <fieldset key={row.event_type} disabled={busy || loading} className="min-w-0 rounded-2xl border border-gray-200 px-3 pb-3 dark:border-gray-700 disabled:opacity-60">
@@ -138,7 +139,7 @@ export default function NotificationPreferences() {
         </div>
         {subscriptionsLoading && <p role="status" className="text-sm">Caricamento trigger…</p>}
         {subscriptionsError && <p role="alert" className="text-sm">{subscriptionsError}</p>}
-        {subscriptionsError && <button type="button" disabled={subscriptionsLoading} onClick={() => void loadSubscriptions()} className="min-h-11 rounded border px-3 text-sm">Riprova iscrizioni</button>}
+        {subscriptionsError && <button type="button" disabled={subscriptionsLoading} onClick={() => void loadSubscriptions()} className={adminButton.secondary}>Riprova iscrizioni</button>}
         {!subscriptionsLoading && !triggers.length && !subscriptionsError && <p className="text-sm text-gray-500">Nessun trigger disponibile al momento.</p>}
         <ul className="divide-y divide-gray-200 dark:divide-gray-700">
           {triggers.map(trigger => {

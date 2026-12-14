@@ -1,8 +1,11 @@
 import { useEffect, useState, useRef } from "react";
 import { getUsers, getRoles, updateUser, createUser, deleteUser } from "../../api"; // Assicurati che esista o crealo
-import { Dialog } from "@headlessui/react";
 import { User, Role } from "../../types";
-import { useBottomSheetDrag } from "../../components/useBottomSheetDrag";
+import AppDialog from "../../components/AppDialog";
+import ConfirmDialog from "../../components/ConfirmDialog";
+import FeedbackMessage from "../../components/FeedbackMessage";
+import { adminButton, adminControl } from "../../components/adminStyles";
+import { formatDateTime } from "../../utils/dateTime";
 
 export default function UserManagementPage() {
   const [users, setUsers] = useState<User[]>([]);
@@ -20,12 +23,19 @@ export default function UserManagementPage() {
   const [confirmPassword, setConfirmPassword] = useState<string>("");
   const [message, setMessage] = useState<string>("");
   const [messageType, setMessageType] = useState<"success" | "error" | "">("");
+  const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
 
   const createUsernameRef = useRef<HTMLInputElement>(null);
   const createEmailRef = useRef<HTMLInputElement>(null);
+  const messageTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (messageTimer.current) clearTimeout(messageTimer.current);
+  }, []);
 
   useEffect(() => {
-    getUsers().then((data) => setUsers(data as User[]));
+    getUsers().then((data) => setUsers(data as User[]))
+      .catch(() => { setMessage("Errore durante il caricamento degli utenti"); setMessageType("error"); });
     getRoles().then((data) => {
       if (Array.isArray(data)) {
         setRoles(data as Role[]);
@@ -33,7 +43,7 @@ export default function UserManagementPage() {
         console.error("Dati ruolo non validi:", data);
         setRoles([]);
       }
-    });
+    }).catch(() => { setMessage("Errore durante il caricamento dei ruoli"); setMessageType("error"); });
   }, []);
 
   useEffect(() => {
@@ -61,25 +71,25 @@ export default function UserManagementPage() {
     setIsModalOpen(false);
   };
 
-  const deleteUserHandler = (userId: number) => {
-    deleteUser(userId).then(() => {
-      setUsers(users.filter(user => user.id !== userId));
+  const deleteUserHandler = async (userId: number) => {
+    try {
+      await deleteUser(userId);
+      setUsers(previous => previous.filter(user => user.id !== userId));
       showMessage("Utente eliminato con successo", "success");
-    });
+    } catch {
+      showMessage("Errore durante l'eliminazione dell'utente", "error");
+    }
   };
 
   const showMessage = (text: string, type: "success" | "error") => {
     setMessage(text);
     setMessageType(type);
-    const timeout = setTimeout(() => {
+    if (messageTimer.current) clearTimeout(messageTimer.current);
+    messageTimer.current = setTimeout(() => {
       setMessage("");
       setMessageType("");
     }, type === "success" ? 5000 : 10000);
-    return () => clearTimeout(timeout);
   };
-
-  const editSheetDrag = useBottomSheetDrag(closeModal);
-  const createSheetDrag = useBottomSheetDrag(() => setIsCreateModalOpen(false));
 
   const saveChanges = () => {
     if (password && password !== confirmPassword) {
@@ -114,7 +124,7 @@ export default function UserManagementPage() {
       );
   
       closeModal();
-    });
+    }).catch(() => showMessage("Errore durante l'aggiornamento dell'utente", "error"));
   };
 
   const createUserHandler = async () => {
@@ -136,15 +146,16 @@ export default function UserManagementPage() {
   );
 
   return (
-    <div className="space-y-4 overflow-x-auto px-2 sm:px-4">
+    <div className="space-y-4 px-2 sm:px-4">
       <h2 className="text-lg font-semibold">Gestione utenti</h2>
   
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-2 sm:space-y-0">
         <div className="flex flex-wrap gap-2">
           <select
             value={roleFilter}
+            aria-label="Filtra per ruolo"
             onChange={(e) => setRoleFilter(e.target.value)}
-            className="w-full border rounded p-1"
+            className={adminControl}
           >
             <option value="all">Tutti i ruoli</option>
             {[...new Set(users.map(u => u.role?.name).filter(Boolean))].map(role => (
@@ -153,202 +164,151 @@ export default function UserManagementPage() {
           </select>
           <select
             value={statusFilter}
+            aria-label="Filtra per stato"
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full border rounded p-1"
+            className={adminControl}
           >
             <option value="all">Tutti gli status</option>
             <option value="active">Attivi</option>
             <option value="blocked">Bloccati</option>
           </select>
         </div>
-        <button onClick={() => setIsCreateModalOpen(true)} className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700">+ Nuovo utente</button>
+        <button onClick={() => setIsCreateModalOpen(true)} className={adminButton.primary}>+ Nuovo utente</button>
       </div>
   
-      <div className="overflow-x-auto">
-        <table className="min-w-full table-auto border border-gray-300">
-          <thead className="bg-gray-100 dark:bg-gray-800">
-            <tr>
-              <th className="p-2 border">Username</th>
-              <th className="p-2 border">Email</th>
-              <th className="p-2 border">Ruolo</th>
-              <th className="p-2 border">Status</th>
-              <th className="p-2 border">Creato il</th>
-              <th className="p-2 border">Ultima modifica</th>
-              <th className="p-2 border">Azioni</th>
-            </tr>
-          </thead>
-          <tbody>
+      <ul className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
             {filteredUsers.map((user) => (
-              <tr key={user.id}>
-                <td className="p-2 border">{user.username}</td>
-                <td className="p-2 border">{user.email}</td>
-                <td className="p-2 border">{user.role?.name ?? "-"}</td>
-                <td className="p-2 border text-center">{user.is_blocked ? "🔴 Bloccato" : "🟢 Attivo"}</td>
-                <td className="p-2 border">{new Date(user.data_ins).toLocaleString()}</td>
-                <td className="p-2 border">{new Date(user.data_mod).toLocaleString()}</td>
-                <td className="p-2 border whitespace-nowrap text-right">
+              <li key={user.id} className="flex flex-col gap-3 border-b border-gray-200 p-4 last:border-0 dark:border-gray-700 lg:flex-row lg:items-center lg:justify-between">
+                <div className="min-w-0">
+                  <p className="break-words font-semibold">{user.username}</p>
+                  <p className="break-all text-sm text-gray-600 dark:text-gray-300">{user.email}</p>
+                  <p className="mt-1 text-sm">{user.role?.name ?? "-"} · {user.is_blocked ? "Bloccato" : "Attivo"}</p>
+                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Creato: {formatDateTime(user.data_ins)} · Modificato: {formatDateTime(user.data_mod)}</p>
+                </div>
+                <div className="flex flex-wrap gap-2">
                   <button
-                    className="px-2 py-1 text-sm bg-blue-600 text-white rounded hover:bg-blue-700"
+                    className={adminButton.secondary}
                     onClick={() => openModal(user)}
                   >
                     Modifica
                   </button>
                   <button
-                    className="ml-2 px-2 py-1 text-sm bg-red-600 text-white rounded hover:bg-red-700"
-                    onClick={() => {
-                      if (window.confirm(`Sei sicuro di voler eliminare ${user.username}?`)) {
-                        deleteUserHandler(user.id);
-                      }
-                    }}
+                    className={adminButton.danger}
+                    onClick={() => setDeleteTarget(user)}
                   >
                     Elimina
                   </button>
-                </td>
-              </tr>
+                </div>
+              </li>
             ))}
-          </tbody>
-        </table>
-      </div>
+      </ul>
   
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-2 sm:space-y-0">
-        <button onClick={() => setIsCreateModalOpen(true)} className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700">+ Nuovo utente</button>
-      </div>
-  
-      {message && (
-        <div
-          className={`fixed z-50 p-3 rounded shadow-lg text-white transition-opacity duration-1000 ${messageType === "success" ? "bg-green-500" : "bg-red-500"} ${window.innerWidth < 768 ? "bottom-4 left-1/2 transform -translate-x-1/2" : "top-4 right-4"}`}
-        >
-          {message}
-        </div>
-      )}
+      {message && messageType && !isModalOpen && !isCreateModalOpen && <FeedbackMessage type={messageType}>{message}</FeedbackMessage>}
 
-      <Dialog open={isModalOpen} onClose={closeModal} className="relative z-50">
-        <div className="fixed inset-0 bg-black/30" aria-hidden="true" />
-        <div className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4">
-          <Dialog.Panel style={{ transform: `translateY(${editSheetDrag.offset}px)`, transition: editSheetDrag.isDragging ? 'none' : 'transform 220ms ease-out' }} className="max-h-[90dvh] w-full space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] text-gray-900 shadow-2xl dark:bg-gray-900 dark:text-white sm:max-w-md sm:rounded-xl sm:p-6 sm:pb-6">
-            <button type="button" aria-label="Chiudi o trascina verso il basso" {...editSheetDrag.gripProps} className="mx-auto mb-3 flex h-8 w-16 touch-none items-center justify-center sm:hidden"><span className="h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" /></button>
-            <Dialog.Title className="text-lg font-semibold mb-4">
-              Modifica utente
-            </Dialog.Title>
+      <AppDialog open={isModalOpen} onClose={closeModal} title="Modifica utente">
+            {message && messageType === "error" && <FeedbackMessage type="error">{message}</FeedbackMessage>}
             {selectedUser && (
-              <table className="w-full text-sm border border-gray-300">
-                <tbody>
-                  <tr><td className="p-2 font-medium">Username</td><td className="p-2">{selectedUser.username}</td></tr>
-                  <tr><td className="p-2 font-medium">Email</td><td className="p-2"><input type="email" className="w-full border rounded p-1 text-sm" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} /></td></tr>
-                  <tr><td className="p-2 font-medium">Ruolo</td><td className="p-2">
-                    <select value={newRole} onChange={(e) => setNewRole(e.target.value)} className="w-full border rounded p-1">
+              <div className="space-y-3 text-sm">
+                  <p><span className="font-medium">Username:</span> {selectedUser.username}</p>
+                  <label className="block font-medium">Email
+                    <input type="email" className={`${adminControl} mt-1`} value={newEmail} onChange={(e) => setNewEmail(e.target.value)} />
+                  </label>
+                  <label className="block font-medium">Ruolo
+                    <select value={newRole} onChange={(e) => setNewRole(e.target.value)} className={`${adminControl} mt-1`}>
                       {roles.map(role => (
                         <option key={role.id} value={role.name}>{role.name}</option>
                       ))}
                     </select>
-                  </td></tr>
-                  <tr><td className="p-2 font-medium">Bloccato</td><td className="p-2"><input type="checkbox" checked={newIsBlocked} onChange={(e) => setNewIsBlocked(e.target.checked)} /></td></tr>
-                  <tr>
-                    <td className="p-2 font-medium">Nuova password</td>
-                    <td className="p-2 flex items-center gap-2">
+                  </label>
+                  <label className="flex min-h-11 items-center gap-2 font-medium"><input type="checkbox" checked={newIsBlocked} onChange={(e) => setNewIsBlocked(e.target.checked)} /> Bloccato</label>
+                  <label className="block font-medium">Nuova password
                       <input
                         type="password"
-                        className="w-full border rounded p-1 text-sm"
+                        autoComplete="new-password"
+                        className={`${adminControl} mt-1`}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                       />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="p-2 font-medium">Ripeti password</td>
-                    <td className="p-2 flex items-center gap-2">
+                  </label>
+                  <label className="block font-medium">Ripeti password
                       <input
                         type="password"
-                        className="w-full border rounded p-1 text-sm"
+                        autoComplete="new-password"
+                        className={`${adminControl} mt-1`}
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                       />
-                    </td>
-                  </tr>
+                  </label>
                   {(password || confirmPassword) && (
-                    <tr>
-                      <td colSpan={2} className="p-2 text-sm">
+                    <p role="status">
                         {password === confirmPassword ? (
                           <span className="text-green-600">✔️ Le password coincidono</span>
                         ) : (
                           <span className="text-red-600">❌ Le password non coincidono</span>
                         )}
-                      </td>
-                    </tr>
+                    </p>
                   )}
-                </tbody>
-              </table>
+              </div>
             )}
             <div className="mt-4 flex justify-end gap-2">
               <button
                 onClick={closeModal}
-                className="px-3 py-1 text-sm bg-gray-400 rounded hover:bg-gray-600"
+                className={adminButton.secondary}
               >
                 Chiudi
               </button>
               <button
                 onClick={saveChanges}
                 disabled={!!((password || confirmPassword) && password !== confirmPassword)}
-                className={`px-3 py-1 text-sm text-white rounded w-full ${
-                  (password || confirmPassword) && password !== confirmPassword
-                    ? 'bg-gray-400 cursor-not-allowed'
-                    : 'bg-green-600 hover:bg-green-700'
-                }`}
+                className={adminButton.primary}
               >
                 Salva
               </button>
             </div>
-          </Dialog.Panel>
-        </div>
-      </Dialog>
+      </AppDialog>
 
-      <Dialog open={isCreateModalOpen} onClose={() => setIsCreateModalOpen(false)} className="relative z-50">
-        <div className="fixed inset-0 bg-black/30" aria-hidden="true" />
-        <div className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4">
-          <Dialog.Panel style={{ transform: `translateY(${createSheetDrag.offset}px)`, transition: createSheetDrag.isDragging ? 'none' : 'transform 220ms ease-out' }} className="max-h-[90dvh] w-full space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] text-gray-900 shadow-2xl dark:bg-gray-900 dark:text-white sm:max-w-md sm:rounded-xl sm:p-6 sm:pb-6">
-            <button type="button" aria-label="Chiudi o trascina verso il basso" {...createSheetDrag.gripProps} className="mx-auto mb-3 flex h-8 w-16 touch-none items-center justify-center sm:hidden"><span className="h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" /></button>
-            <Dialog.Title className="text-lg font-semibold mb-4">
-              Crea utente
-            </Dialog.Title>
-            <table className="w-full text-sm border border-gray-300">
-              <tbody>
-                <tr><td className="p-2 font-medium">Username</td><td className="p-2"><input
+      <AppDialog open={isCreateModalOpen} onClose={() => setIsCreateModalOpen(false)} title="Crea utente">
+            {message && messageType === "error" && <FeedbackMessage type="error">{message}</FeedbackMessage>}
+            <div className="space-y-3 text-sm">
+                <label className="block font-medium">Username<input
                   type="text"
                   ref={createUsernameRef}
-                  className="w-full border rounded p-1 text-sm"
+                  autoComplete="username"
+                  className={`${adminControl} mt-1`}
                   value={newUserData.username}
                   onChange={(e) => setNewUserData({ ...newUserData, username: e.target.value })}
-                /></td></tr>
-                <tr><td className="p-2 font-medium">Email</td><td className="p-2"><input type="email" ref={createEmailRef} className="w-full border rounded p-1 text-sm" value={newUserData.email} onChange={(e) => setNewUserData({ ...newUserData, email: e.target.value })} /></td></tr>
-                <tr><td className="p-2 font-medium">Ruolo</td><td className="p-2">
-                  <select value={newUserData.roleId} onChange={(e) => setNewUserData({ ...newUserData, roleId: Number(e.target.value) })} className="w-full border rounded p-1">
+                /></label>
+                <label className="block font-medium">Email<input type="email" ref={createEmailRef} className={`${adminControl} mt-1`} value={newUserData.email} onChange={(e) => setNewUserData({ ...newUserData, email: e.target.value })} /></label>
+                <label className="block font-medium">Ruolo
+                  <select value={newUserData.roleId} onChange={(e) => setNewUserData({ ...newUserData, roleId: Number(e.target.value) })} className={`${adminControl} mt-1`}>
                     <option value={0}>Seleziona un ruolo</option>
                     {roles.map(role => (
                       <option key={role.id} value={role.id}>{role.name}</option>
                     ))}
                   </select>
-                </td></tr>
-                <tr><td className="p-2 font-medium">Password</td><td className="p-2"><input type="password" className="w-full border rounded p-1 text-sm" value={newUserData.password} onChange={(e) => setNewUserData({ ...newUserData, password: e.target.value })} /></td></tr>
-                <tr><td className="p-2 font-medium">Ripeti password</td><td className="p-2"><input type="password" className="w-full border rounded p-1 text-sm" value={newUserData.confirmPassword} onChange={(e) => setNewUserData({ ...newUserData, confirmPassword: e.target.value })} /></td></tr>
-              </tbody>
-            </table>
+                </label>
+                <label className="block font-medium">Password<input type="password" autoComplete="new-password" className={`${adminControl} mt-1`} value={newUserData.password} onChange={(e) => setNewUserData({ ...newUserData, password: e.target.value })} /></label>
+                <label className="block font-medium">Ripeti password<input type="password" autoComplete="new-password" className={`${adminControl} mt-1`} value={newUserData.confirmPassword} onChange={(e) => setNewUserData({ ...newUserData, confirmPassword: e.target.value })} /></label>
+            </div>
             <div className="mt-4 flex justify-end gap-2">
               <button
                 onClick={() => setIsCreateModalOpen(false)}
-                className="px-3 py-1 text-sm bg-gray-400 rounded hover:bg-gray-600"
+                className={adminButton.secondary}
               >
                 Chiudi
               </button>
               <button
                 onClick={createUserHandler}
-                className="px-3 py-1 text-sm bg-green-600 text-white rounded hover:bg-green-700 w-full"
+                className={adminButton.primary}
               >
                 Crea
               </button>
             </div>
-          </Dialog.Panel>
-        </div>
-      </Dialog>
+      </AppDialog>
+      <ConfirmDialog open={deleteTarget !== null} title="Elimina utente" message={`Eliminare ${deleteTarget?.username ?? ""}?`} onClose={() => setDeleteTarget(null)} onConfirm={() => {
+        if (deleteTarget) void deleteUserHandler(deleteTarget.id);
+        setDeleteTarget(null);
+      }} />
     </div>
   );
 }

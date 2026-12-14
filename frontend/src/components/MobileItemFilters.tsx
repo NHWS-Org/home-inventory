@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Dialog } from '@headlessui/react';
 import { FiSearch, FiSliders, FiX } from 'react-icons/fi';
 import { useBottomSheetDrag } from './useBottomSheetDrag';
+import { adminButton, adminControl } from './adminStyles';
 import type { FilterTemplateListItem } from '../types';
 
 interface Props<Sort extends string> {
@@ -34,7 +35,7 @@ export default function MobileItemFilters<Sort extends string>(props: Props<Sort
   const hasBarcode = props.barcode !== undefined && props.barcode !== 'all';
   const hasMetadata = props.metadataSummary != null || (props.templateId !== undefined && props.templateId !== '');
   const activeCount = Number(hasBarcode) + Number(hasMetadata);
-  const control = 'min-h-11 w-full rounded-xl border border-gray-300 bg-white px-3 text-base md:text-sm dark:border-gray-600 dark:bg-gray-800';
+  const control = `${adminControl} text-base md:text-sm`;
   const segment = (selected: boolean) => `min-h-11 min-w-0 flex-1 rounded-lg px-2 text-sm ${selected ? 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-100' : 'text-gray-700 dark:text-gray-200'}`;
   const ascending = props.sortBy === 'name' ? 'A → Z' : 'Crescente';
   const descending = props.sortBy === 'name' ? 'Z → A' : 'Decrescente';
@@ -140,8 +141,8 @@ export default function MobileItemFilters<Sort extends string>(props: Props<Sort
               )}
               {props.metadataEditor}
               {props.selectionActions}
-              <button type="button" onClick={props.onReset} className="min-h-11 w-full rounded-xl border border-red-300 px-3 text-sm text-red-700 dark:text-red-300">Azzera filtri</button>
-              <button type="button" onClick={() => setOpen(false)} className="min-h-11 w-full rounded-xl bg-blue-600 px-3 text-sm font-medium text-white">Chiudi</button>
+              <button type="button" onClick={props.onReset} className={`${adminButton.danger} w-full`}>Azzera filtri</button>
+              <button type="button" onClick={() => setOpen(false)} className={`${adminButton.primary} w-full`}>Chiudi</button>
             </div>
           </Dialog.Panel>
         </div>

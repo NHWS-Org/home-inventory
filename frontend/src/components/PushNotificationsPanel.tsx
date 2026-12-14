@@ -10,6 +10,7 @@ import {
   type PushBrowserState,
 } from "../utils/pushNotifications";
 import { useAuth } from "../useAuth";
+import { adminButton } from "./adminStyles";
 
 const stateLabels: Record<PushBrowserState, string> = {
   checking: "Verifica delle notifiche su questo browser…",
@@ -141,7 +142,7 @@ export default function PushNotificationsPanel({ state, setState }: {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button type="button" onClick={() => void refresh()} disabled={busy || state === "checking"}
           aria-label="Aggiorna stato notifiche push"
-          className="inline-flex min-h-11 items-center gap-2 rounded border px-3 py-2 disabled:opacity-50">
+          className={`${adminButton.secondary} gap-2`}>
           <FiRefreshCw aria-hidden="true" />
           Aggiorna
         </button>
@@ -165,21 +166,21 @@ export default function PushNotificationsPanel({ state, setState }: {
       <div className="flex flex-wrap gap-2">
         {canEnable && (
           <button type="button" onClick={() => void enable()} disabled={busy}
-            className="inline-flex min-h-11 items-center gap-2 rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50">
+            className={`${adminButton.primary} gap-2`}>
             <FiBell aria-hidden="true" />
             {busy ? "Attivazione…" : "Attiva su questo browser"}
           </button>
         )}
         {canDisable && (
           <button type="button" onClick={() => void disable()} disabled={busy}
-            className="inline-flex min-h-11 items-center gap-2 rounded border border-red-500 px-4 py-2 text-red-700 dark:text-red-300 disabled:opacity-50">
+            className={`${adminButton.danger} gap-2`}>
             <FiBellOff aria-hidden="true" />
             Disattiva su questo browser
           </button>
         )}
         {canTest && (
           <button type="button" onClick={() => void test()} disabled={busy}
-            className="min-h-11 rounded border px-4 py-2 disabled:opacity-50">
+            className={adminButton.secondary}>
             Mostra notifica di prova
           </button>
         )}

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { isAxiosError } from "axios";
 import { compareBackups } from "../../api";
 import type { BackupComparison } from "../../api";
+import { adminButton, adminControl } from "../../components/adminStyles";
+import { getApiErrorMessage } from "../../utils/errorMessages";
 
 interface Props {
   beforeFilename: string;
@@ -46,8 +47,7 @@ export default function BackupComparisonPanel({ beforeFilename, afterFilename, o
         setResponse({
           key: requestKey,
           result: null,
-          error: isAxiosError<{ detail?: string }>(err) && typeof err.response?.data.detail === "string"
-            ? err.response.data.detail : "Errore nel confronto dei backup.",
+          error: getApiErrorMessage(err, "Errore nel confronto dei backup."),
         });
       });
     return () => controller.abort();
@@ -57,7 +57,7 @@ export default function BackupComparisonPanel({ beforeFilename, afterFilename, o
     <section aria-labelledby="backup-comparison-title" aria-busy={loading} className="min-w-0 space-y-3 rounded border border-gray-300 p-3 dark:border-gray-600">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id="backup-comparison-title" className="font-semibold">Confronto backup (sola lettura)</h3>
-        <button type="button" onClick={onClose} className="rounded border px-3 py-1">Chiudi confronto</button>
+        <button type="button" onClick={onClose} className={adminButton.secondary}>Chiudi confronto</button>
       </div>
       <p className="break-all text-sm"><strong>Prima:</strong> {before} → <strong>Dopo:</strong> {after ?? "DB corrente"}</p>
       <p className="text-sm text-gray-600 dark:text-gray-300">
@@ -68,7 +68,7 @@ export default function BackupComparisonPanel({ beforeFilename, afterFilename, o
       </p>
       {afterFilename && (
         <button type="button" disabled={loading} onClick={() => { setReversed(value => !value); setOffset(0); }}
-          className="rounded border px-3 py-1 disabled:opacity-50">Inverti prima/dopo</button>
+          className={adminButton.secondary}>Inverti prima/dopo</button>
       )}
       {loading && <p role="status">Confronto in corso...</p>}
       {error && <p role="alert" className="text-red-700 dark:text-red-400">{error}</p>}
@@ -97,7 +97,7 @@ export default function BackupComparisonPanel({ beforeFilename, afterFilename, o
           <label className="block text-sm">
             Dettagli tabella:
             <select value={table ?? ""} onChange={event => { setTable(event.target.value || null); setOffset(0); }}
-              className="ml-2 max-w-full rounded border p-1 dark:bg-gray-800">
+              className={`${adminControl} mt-1 sm:w-auto`}>
               <option value="">Tutte</option>
               {result.tables.map(summary => <option key={summary.table} value={summary.table}>{summary.table}</option>)}
             </select>
@@ -123,15 +123,15 @@ export default function BackupComparisonPanel({ beforeFilename, afterFilename, o
           {(result.total_changes > result.limit || offset > 0) && (
             <div className="flex flex-wrap items-center gap-3">
               <button type="button" disabled={offset === 0} onClick={() => setOffset(value => Math.max(0, value - result.limit))}
-                className="rounded border px-3 py-1 disabled:opacity-50">Precedenti</button>
+                className={adminButton.secondary}>Precedenti</button>
               <span>{result.changes.length > 0
                 ? `${offset + 1}–${offset + result.changes.length} di ${result.total_changes}`
                 : `Nessun record in questa pagina (${result.total_changes} totali)`}</span>
               {offset >= result.total_changes && (
-                <button type="button" onClick={() => setOffset(0)} className="rounded border px-3 py-1">Torna alla prima pagina</button>
+                <button type="button" onClick={() => setOffset(0)} className={adminButton.secondary}>Torna alla prima pagina</button>
               )}
               <button type="button" disabled={offset + result.limit >= result.total_changes} onClick={() => setOffset(value => value + result.limit)}
-                className="rounded border px-3 py-1 disabled:opacity-50">Successivi</button>
+                className={adminButton.secondary}>Successivi</button>
             </div>
           )}
         </>

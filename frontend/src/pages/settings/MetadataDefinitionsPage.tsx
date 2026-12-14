@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useConfirmation } from "../../components/useConfirmation";
+import { adminButton, adminControl } from "../../components/adminStyles";
 
 import {
   createMetadataAssignment,
@@ -78,6 +80,7 @@ function parseListOptionsText(text: string): Array<{ value: string; label: strin
 }
 
 export default function MetadataDefinitionsPage() {
+  const { confirm, dialog } = useConfirmation();
   const [containers, setContainers] = useState<ContainerOption[]>([]);
   const [definitions, setDefinitions] = useState<MetadataDefinition[]>([]);
   const [selectedDefinitionId, setSelectedDefinitionId] = useState<number | null>(null);
@@ -252,7 +255,7 @@ export default function MetadataDefinitionsPage() {
   }
 
   async function handleDeleteDefinition(definition: MetadataDefinition) {
-    if (!window.confirm(`Eliminare il metadato "${definition.label}"?`)) {
+    if (await confirm({ title: "Elimina metadato", message: `Eliminare il metadato "${definition.label}"?` }) !== true) {
       return;
     }
 
@@ -304,7 +307,7 @@ export default function MetadataDefinitionsPage() {
   }
 
   async function handleDeleteAssignment(assignmentId: number) {
-    if (!window.confirm("Eliminare questa assegnazione?")) {
+    if (await confirm({ title: "Elimina assegnazione", message: "Eliminare questa assegnazione?" }) !== true) {
       return;
     }
 
@@ -346,7 +349,7 @@ export default function MetadataDefinitionsPage() {
             <h3 className="font-semibold">{editingId ? "Modifica definizione" : "Nuova definizione"}</h3>
             {editingId && (
               <button
-                className="rounded bg-gray-200 px-3 py-1 text-sm hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600"
+                className={adminButton.secondary}
                 onClick={resetDefinitionForm}
                 type="button"
               >
@@ -359,7 +362,7 @@ export default function MetadataDefinitionsPage() {
             <div>
               <label className="mb-1 block text-sm font-medium">Chiave</label>
               <input
-                className="w-full rounded border px-3 py-2 dark:bg-gray-900"
+                className={adminControl}
                 value={definitionFormState.key}
                 onChange={(event) => setDefinitionFormState((current) => ({ ...current, key: event.target.value }))}
                 placeholder="es. expiration_date"
@@ -369,7 +372,7 @@ export default function MetadataDefinitionsPage() {
             <div>
               <label className="mb-1 block text-sm font-medium">Label</label>
               <input
-                className="w-full rounded border px-3 py-2 dark:bg-gray-900"
+                className={adminControl}
                 value={definitionFormState.label}
                 onChange={(event) => setDefinitionFormState((current) => ({ ...current, label: event.target.value }))}
                 placeholder="es. Data scadenza"
@@ -379,7 +382,7 @@ export default function MetadataDefinitionsPage() {
             <div>
               <label className="mb-1 block text-sm font-medium">Descrizione</label>
               <textarea
-                className="min-h-24 w-full rounded border px-3 py-2 dark:bg-gray-900"
+                className={`${adminControl} min-h-24 py-2`}
                 value={definitionFormState.description}
                 onChange={(event) => setDefinitionFormState((current) => ({ ...current, description: event.target.value }))}
                 placeholder="Descrizione opzionale del metadato"
@@ -390,7 +393,7 @@ export default function MetadataDefinitionsPage() {
               <div>
                 <label className="mb-1 block text-sm font-medium">Tipo</label>
                 <select
-                  className="w-full rounded border px-3 py-2 dark:bg-gray-900"
+                  className={adminControl}
                   disabled={Boolean(editingId)}
                   value={definitionFormState.fieldType}
                   onChange={(event) => setDefinitionFormState((current) => ({
@@ -409,7 +412,7 @@ export default function MetadataDefinitionsPage() {
               <div>
                 <label className="mb-1 block text-sm font-medium">Ordine</label>
                 <input
-                  className="w-full rounded border px-3 py-2 dark:bg-gray-900"
+                  className={adminControl}
                   min={0}
                   type="number"
                   inputMode="numeric"
@@ -426,7 +429,7 @@ export default function MetadataDefinitionsPage() {
               <div>
                 <label className="mb-1 block text-sm font-medium">Opzioni lista</label>
                 <textarea
-                  className="min-h-28 w-full rounded border px-3 py-2 dark:bg-gray-900"
+                  className={`${adminControl} min-h-28 py-2`}
                   value={definitionFormState.listOptionsText}
                   onChange={(event) => setDefinitionFormState((current) => ({ ...current, listOptionsText: event.target.value }))}
                   placeholder={"Una per riga.\nEsempio semplice: Nuovo\nEsempio con valore stabile: used|Usato"}
@@ -456,7 +459,7 @@ export default function MetadataDefinitionsPage() {
             </label>
 
             <button
-              className="w-full rounded bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
+              className={`${adminButton.primary} w-full`}
               disabled={savingDefinition}
               onClick={() => void handleSaveDefinition()}
               type="button"
@@ -513,21 +516,21 @@ export default function MetadataDefinitionsPage() {
                       </div>
                       <div className="flex flex-col gap-1 sm:flex-row sm:ml-2 w-full sm:w-auto">
                         <button
-                          className="rounded bg-slate-600 px-3 py-1 text-sm text-white hover:bg-slate-700 flex-1 sm:flex-none"
+                          className={`${adminButton.secondary} flex-1 sm:flex-none`}
                           onClick={() => setSelectedDefinitionId(definition.id)}
                           type="button"
                         >
                           Seleziona
                         </button>
                         <button
-                          className="rounded bg-blue-600 px-3 py-1 text-sm text-white hover:bg-blue-700 flex-1 sm:flex-none"
+                          className={`${adminButton.secondary} flex-1 sm:flex-none`}
                           onClick={() => startEditDefinition(definition)}
                           type="button"
                         >
                           Modifica
                         </button>
                         <button
-                          className="rounded bg-red-600 px-3 py-1 text-sm text-white hover:bg-red-700 flex-1 sm:flex-none"
+                          className={`${adminButton.danger} flex-1 sm:flex-none`}
                           onClick={() => void handleDeleteDefinition(definition)}
                           type="button"
                         >
@@ -559,7 +562,7 @@ export default function MetadataDefinitionsPage() {
                   <div>
                     <label className="mb-1 block text-sm font-medium">Scope</label>
                     <select
-                      className="w-full rounded border px-3 py-2 dark:bg-gray-900"
+                      className={adminControl}
                       value={assignmentFormState.scope}
                       onChange={(event) => {
                         const nextScope = event.target.value as MetadataDefinitionScope;
@@ -580,7 +583,7 @@ export default function MetadataDefinitionsPage() {
                     <div>
                       <label className="mb-1 block text-sm font-medium">Tipologia</label>
                       <select
-                        className="w-full rounded border px-3 py-2 dark:bg-gray-900"
+                        className={adminControl}
                         value={assignmentFormState.inventoryType}
                         onChange={(event) => {
                           const nextType = event.target.value as InventoryContainerType;
@@ -600,7 +603,7 @@ export default function MetadataDefinitionsPage() {
                     <div className="sm:col-span-2 lg:col-span-2">
                       <label className="mb-1 block text-sm font-medium">Contenitore</label>
                       <select
-                        className="w-full rounded border px-3 py-2 dark:bg-gray-900"
+                        className={adminControl}
                         disabled={loadingContainers || filteredContainers.length === 0}
                         value={assignmentFormState.inventoryId}
                         onChange={(event) => setAssignmentFormState((current) => ({
@@ -620,7 +623,7 @@ export default function MetadataDefinitionsPage() {
                 </div>
 
                 <button
-                  className="mb-4 rounded bg-emerald-600 px-4 py-2 text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
+                  className={`${adminButton.primary} mb-4`}
                   disabled={savingAssignment}
                   onClick={() => void handleCreateAssignment()}
                   type="button"
@@ -644,7 +647,7 @@ export default function MetadataDefinitionsPage() {
                           <div className="text-xs text-gray-500 dark:text-gray-300">Scope: {assignment.scope}</div>
                         </div>
                         <button
-                          className="w-full sm:w-auto rounded bg-red-600 px-3 py-1 text-white hover:bg-red-700 text-sm"
+                          className={`${adminButton.danger} w-full sm:w-auto`}
                           onClick={() => void handleDeleteAssignment(assignment.id)}
                           type="button"
                         >
@@ -669,6 +672,7 @@ export default function MetadataDefinitionsPage() {
           {message}
         </div>
       )}
+      {dialog}
     </div>
   );
 }

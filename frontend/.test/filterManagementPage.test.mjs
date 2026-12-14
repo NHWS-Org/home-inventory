@@ -8,6 +8,9 @@ const originals = new Map();
 for (const [key, value] of Object.entries({
   window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
   Event: dom.window.Event, HTMLElement: dom.window.HTMLElement, MouseEvent: dom.window.MouseEvent,
+  Element: dom.window.Element, Node: dom.window.Node, MutationObserver: dom.window.MutationObserver,
+  requestAnimationFrame: callback => setTimeout(callback, 0), cancelAnimationFrame: clearTimeout,
+  getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
   localStorage: dom.window.localStorage, IS_REACT_ACT_ENVIRONMENT: true,
 })) {
   originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
@@ -30,6 +33,7 @@ after(async () => {
 });
 
 const { FilterEditor, TriggerEditor } = await server.ssrLoadModule('/src/pages/FilterManagementPage.tsx');
+const { api } = await server.ssrLoadModule('/src/api.ts');
 const root = createRoot(document.getElementById('root'));
 
 const scope = { scope_type: 'all_inventories', summary: 'Tutti gli inventari', inventories: [{ id: 2, name: 'Dispensa', type: 'INVENTORY' }] };
@@ -45,6 +49,71 @@ const fields = [{
   source: 'metadata', field: 'expires_on', definition_id: 8, label: 'Scadenza',
   field_type: 'DATE', operators: ['between'], container_types: ['INVENTORY'],
 }];
+
+test('filter and trigger deletion use nested confirmations', async () => {
+  const adapter = api.defaults.adapter;
+  const requests = [];
+  api.defaults.adapter = async config => {
+    requests.push(config);
+    return { config, status: 200, statusText: 'OK', headers: {}, data: {} };
+  };
+  try {
+    for (const [component, props, label, url] of [
+      [FilterEditor, { filter, fields }, 'Elimina filtro', '/filters/13'],
+      [TriggerEditor, { trigger: { id: 21, name: 'Avviso', filter_id: 13, can_manage: true, weekdays: [1], time: '08:00', timezone: 'UTC', inventory_ids: null, notify_mode: 'always' }, filters: [filter] }, 'Elimina trigger', '/triggers/21'],
+    ]) {
+      await act(async () => root.render(createElement(component, { ...props, onClose() {}, onSaved() {} })));
+      const click = async node => { assert.ok(node); await act(async () => node.click()); };
+      await click(document.querySelector(`[aria-label="${label}"]`));
+      let confirmation = [...document.querySelectorAll('[role="dialog"]')].at(-1);
+      assert.equal(document.querySelectorAll('[role="dialog"]').length, 2);
+      await click([...confirmation.querySelectorAll('button')].find(button => button.textContent === 'Annulla'));
+      assert.equal(requests.some(req => req.url === url), false);
+      await click(document.querySelector(`[aria-label="${label}"]`));
+      confirmation = [...document.querySelectorAll('[role="dialog"]')].at(-1);
+      await click([...confirmation.querySelectorAll('button')].find(button => button.textContent === 'Elimina'));
+      assert.ok(requests.some(req => req.method === 'delete' && req.url === url));
+      await act(async () => root.render(null));
+    }
+  } finally {
+    api.defaults.adapter = adapter;
+  }
+});
+
+test('shared editor drawer preserves filter and trigger submissions', async () => {
+  const adapter = api.defaults.adapter;
+  const requests = [];
+  const saved = [];
+  api.defaults.adapter = async config => {
+    requests.push(config);
+    return { config, status: 200, statusText: 'OK', headers: {}, data: { id: 13 } };
+  };
+  try {
+    await act(async () => root.render(createElement(FilterEditor, {
+      filter, fields, onClose() {}, onSaved: value => saved.push(value),
+    })));
+    assert.match(document.querySelector('[role="dialog"]').textContent, /Filtro salvato/);
+    await act(async () => document.querySelector('button[type="submit"]').click());
+    const filterRequest = requests.find(req => req.method === 'patch' && req.url === '/filters/13');
+    assert.equal(JSON.parse(filterRequest.data).name, 'Scadenze');
+    assert.equal(JSON.parse(filterRequest.data).conditions[0].range_from.relative_days, -2);
+    let closed = 0;
+    await act(async () => root.render(createElement(TriggerEditor, {
+      trigger: { id: 21, name: 'Avviso', filter_id: 13, can_manage: true, weekdays: [1, 3], time: '08:00', timezone: 'UTC', inventory_ids: null, notify_mode: 'always' },
+      filters: [filter], onClose: () => { closed++; }, onSaved: value => saved.push(value),
+    })));
+    assert.match(document.querySelector('[role="dialog"]').textContent, /Pianificazione salvata/);
+    await act(async () => document.querySelector('button[type="submit"]').click());
+    const triggerRequest = requests.find(req => req.method === 'patch' && req.url === '/triggers/21');
+    assert.deepEqual(JSON.parse(triggerRequest.data).weekdays, [1, 3]);
+    assert.equal(saved.length, 2);
+    await act(async () => document.querySelector('[aria-label="Chiudi editor"]').click());
+    assert.equal(closed, 1);
+  } finally {
+    api.defaults.adapter = adapter;
+    await act(async () => root.render(null));
+  }
+});
 
 test('filter editor renders typed date-range controls with signed Oggi + X day inputs at both ends', async () => {
   await act(async () => root.render(createElement(FilterEditor, {

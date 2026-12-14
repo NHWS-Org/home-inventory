@@ -1,8 +1,11 @@
 import { useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { loginDestination, loginUrl } from "../utils/loginRedirect";
-import { FiEye, FiEyeOff, FiLoader } from "react-icons/fi";
+import { FiLoader } from "react-icons/fi";
 import { registerUser, getSetting } from "../api";
+import { AuthCard, PasswordField } from "../components/AuthFields";
+import { adminButton, adminControl } from "../components/adminStyles";
+import FeedbackMessage from "../components/FeedbackMessage";
 
 export default function RegisterPage() {
   const navigate = useNavigate();
@@ -10,8 +13,6 @@ export default function RegisterPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [passwordMatch, setPasswordMatch] = useState<null | boolean>(null);
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
@@ -45,14 +46,13 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="max-w-md mx-auto mt-10 p-6 border rounded-xl shadow-xl bg-white dark:bg-gray-900 dark:border-gray-700">
-      <h2 className="text-2xl font-bold mb-4 text-center">Registrazione</h2>
+    <AuthCard title="Registrazione">
       {!registrationEnabled && (
         <p className="text-gray-500 mb-4" role="status">
           La registrazione è attualmente disabilitata.
         </p>
       )}
-      {error && <p className="text-red-500 mb-2 text-sm" role="alert">{error}</p>}
+      {error && <div className="mb-4"><FeedbackMessage type="error">{error}</FeedbackMessage></div>}
       <form onSubmit={handleRegister} className="space-y-4">
         <div>
           <label htmlFor="reg-username" className="block text-sm font-medium mb-1">
@@ -63,7 +63,7 @@ export default function RegisterPage() {
             type="text"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            className="w-full border p-2 rounded dark:bg-gray-800 dark:border-gray-700"
+            className={`${adminControl} disabled:opacity-60`}
             required
             autoComplete="username"
             disabled={!registrationEnabled || isLoading}
@@ -76,87 +76,31 @@ export default function RegisterPage() {
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="w-full border p-2 rounded dark:bg-gray-800 dark:border-gray-700"
+            className={`${adminControl} disabled:opacity-60`}
             autoComplete="email"
             disabled={!registrationEnabled || isLoading}
           />
         </div>
-        <div>
-          <label htmlFor="reg-password" className="block text-sm font-medium mb-1">
-            Password <span className="text-red-500">*</span>
-          </label>
-          <div className="relative">
-            <input
-              id="reg-password"
-              type={showPassword ? "text" : "password"}
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value);
+        <PasswordField id="reg-password" label="Password" value={password}
+              onChange={(value) => {
+                setPassword(value);
                 setPasswordMatch(
-                  e.target.value && confirmPassword
-                    ? e.target.value === confirmPassword
+                  value && confirmPassword
+                    ? value === confirmPassword
                     : null
                 );
               }}
-              className="w-full border p-2 pr-10 rounded dark:bg-gray-800 dark:border-gray-700"
-              required
-              autoComplete="new-password"
-              disabled={!registrationEnabled || isLoading}
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((prev) => !prev)}
-              aria-label={showPassword ? "Nascondi password" : "Mostra password"}
-              title={showPassword ? "Nascondi password" : "Mostra password"}
-              disabled={!registrationEnabled || isLoading}
-              className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-r disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {showPassword ? (
-                <FiEyeOff className="h-5 w-5" aria-hidden="true" />
-              ) : (
-                <FiEye className="h-5 w-5" aria-hidden="true" />
-              )}
-            </button>
-          </div>
-        </div>
-        <div>
-          <label htmlFor="reg-confirm-password" className="block text-sm font-medium mb-1">
-            Conferma Password <span className="text-red-500">*</span>
-          </label>
-          <div className="relative">
-            <input
-              id="reg-confirm-password"
-              type={showConfirmPassword ? "text" : "password"}
-              value={confirmPassword}
-              onChange={(e) => {
-                setConfirmPassword(e.target.value);
+              required autoComplete="new-password" disabled={!registrationEnabled || isLoading} />
+        <PasswordField id="reg-confirm-password" label="Conferma password" value={confirmPassword}
+              onChange={(value) => {
+                setConfirmPassword(value);
                 setPasswordMatch(
-                  password && e.target.value
-                    ? password === e.target.value
+                  password && value
+                    ? password === value
                     : null
                 );
               }}
-              className="w-full border p-2 pr-10 rounded dark:bg-gray-800 dark:border-gray-700"
-              required
-              autoComplete="new-password"
-              disabled={!registrationEnabled || isLoading}
-            />
-            <button
-              type="button"
-              onClick={() => setShowConfirmPassword((prev) => !prev)}
-              aria-label={showConfirmPassword ? "Nascondi conferma password" : "Mostra conferma password"}
-              title={showConfirmPassword ? "Nascondi conferma password" : "Mostra conferma password"}
-              disabled={!registrationEnabled || isLoading}
-              className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-r disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {showConfirmPassword ? (
-                <FiEyeOff className="h-5 w-5" aria-hidden="true" />
-              ) : (
-                <FiEye className="h-5 w-5" aria-hidden="true" />
-              )}
-            </button>
-          </div>
-        </div>
+              required autoComplete="new-password" disabled={!registrationEnabled || isLoading} />
         {passwordMatch === false && (
           <p className="text-red-500 text-sm" role="status" aria-live="polite">Le password non coincidono.</p>
         )}
@@ -165,7 +109,7 @@ export default function RegisterPage() {
         )}
         <button
           type="submit"
-          className="flex w-full items-center justify-center gap-2 rounded bg-blue-600 py-2 font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+          className={`${adminButton.primary} w-full gap-2`}
           disabled={
             !registrationEnabled ||
             isLoading ||
@@ -188,6 +132,6 @@ export default function RegisterPage() {
           Hai già un account? <Link to={loginUrl(loginDestination(location.search))} className="text-blue-600 hover:underline">Accedi</Link>
         </p>
       </form>
-    </div>
+    </AuthCard>
   );
 }
