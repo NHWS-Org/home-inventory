@@ -241,9 +241,11 @@ export default function BackupManagementPage() {
   }, [backups, filterText, backupTypeFilter, sortField, sortDirection]);
 
   useEffect(() => {
-    const available = new Set(displayedBackups.filter(b => !b.legacy).map((b) => b.filename));
+    const available = new Set(displayedBackups.map((b) => b.filename));
     setSelectedBackupNames((prev) => prev.filter((name) => available.has(name)));
   }, [displayedBackups]);
+
+  const hasSelectedLegacy = backups.some(backup => backup.legacy && selectedBackupNames.includes(backup.filename));
 
   const createBackupLocal = async () => {
     setLoading(true);
@@ -352,7 +354,7 @@ export default function BackupManagementPage() {
   };
 
   const selectAllDisplayed = () => {
-    setSelectedBackupNames(displayedBackups.filter(b => !b.legacy).map((b) => b.filename));
+    setSelectedBackupNames(displayedBackups.map((b) => b.filename));
   };
 
   const clearSelection = () => {
@@ -368,7 +370,7 @@ export default function BackupManagementPage() {
 
   const deleteSelectedBackups = async () => {
     if (selectedBackupNames.length === 0) return;
-    if (await confirm({ title: "Elimina backup", message: `Sei sicuro di voler eliminare ${selectedBackupNames.length} backup selezionati?` }) !== true) return;
+    if (await confirm({ title: "Elimina backup", message: `Sei sicuro di voler eliminare ${selectedBackupNames.length} backup selezionati?${hasSelectedLegacy ? "\nPer i backup SQL legacy verranno eliminati anche i relativi file .sql.meta.json." : ""}` }) !== true) return;
 
     setLoading(true);
     try {
@@ -377,11 +379,11 @@ export default function BackupManagementPage() {
       const skippedCount = result.missing.length + result.invalid.length;
       setMessage(
         skippedCount > 0
-          ? `Eliminati ${deletedCount} backup. Saltati ${skippedCount} elementi non validi/non trovati.`
+          ? `Eliminati ${deletedCount} backup. Non eliminati: ${skippedCount}. Verifica i file rimasti e riprova.`
           : `Eliminati ${deletedCount} backup con successo!`
       );
       setMessageType(skippedCount > 0 ? "error" : "success");
-      clearSelection();
+      setSelectedBackupNames(previous => previous.filter(filename => !result.deleted.includes(filename)));
       fetchBackups();
     } catch (error) {
       console.error("Errore nell'eliminazione massiva dei backup:", error);
@@ -669,33 +671,37 @@ export default function BackupManagementPage() {
         </button>
         <button
           onClick={downloadSelectedBackups}
-          disabled={selectedBackupNames.length === 0}
+          disabled={selectedBackupNames.length === 0 || hasSelectedLegacy}
           className={adminButton.secondary}
         >
           Scarica selezionati ({selectedBackupNames.length})
         </button>
         <button
           onClick={deleteSelectedBackups}
-          disabled={selectedBackupNames.length === 0}
+          disabled={loading || selectedBackupNames.length === 0}
           className={adminButton.danger}
         >
           Elimina selezionati ({selectedBackupNames.length})
         </button>
         <button
           onClick={() => setComparison({ before: selectedBackupNames[0], after: null })}
-          disabled={loading || selectedBackupNames.length !== 1}
+          disabled={loading || hasSelectedLegacy || selectedBackupNames.length !== 1}
           className={adminButton.secondary}
         >
           Confronta con DB corrente (1 selezionato)
         </button>
         <button
           onClick={() => setComparison({ before: selectedBackupNames[0], after: selectedBackupNames[1] })}
-          disabled={loading || selectedBackupNames.length !== 2}
+          disabled={loading || hasSelectedLegacy || selectedBackupNames.length !== 2}
           className={adminButton.secondary}
         >
           Confronta 2 backup selezionati
         </button>
       </div>
+
+      {hasSelectedLegacy && <p role="status" className="text-sm text-gray-600 dark:text-gray-400">
+        I backup SQL legacy selezionati possono essere eliminati. Per scaricarli o confrontarli, convertili prima.
+      </p>}
 
       {comparison && (
         <BackupComparisonPanel
@@ -720,13 +726,13 @@ export default function BackupManagementPage() {
                 }`}
               >
                 <div className="flex min-w-0 w-full items-start gap-3 sm:flex-1">
-                  {!backup.legacy && <input
+                  <input
                     type="checkbox"
                     checked={selectedBackupNames.includes(backup.filename)}
                     onChange={() => toggleBackupSelection(backup.filename)}
                     className="mt-1 w-4 h-4"
                     title={`Seleziona ${backup.filename}`}
-                  />}
+                  />
                   <div className="min-w-0 flex-1">
                   <div className="break-all font-medium">{backup.filename}
                     {isAuto && <span className="inline-block text-xs font-semibold text-yellow-800 bg-yellow-200 dark:bg-amber-900/50 dark:text-amber-200 rounded px-2 py-0.5 ml-2">Automatico</span>}

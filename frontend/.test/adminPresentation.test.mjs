@@ -226,6 +226,92 @@ test('legacy backup conversion deletes its sources only after confirmation', asy
   assert.ok(requests.some(req => req.method === 'delete' && req.url === '/backup/legacy/old.sql'));
 });
 
+test('bulk backup selection includes legacy and incompatible files while download and comparison still require archives', async () => {
+  const requests = [];
+  let backups = [
+    { filename: 'current.hibackup', restorable_on_current_db: true },
+    { filename: 'incompatible.hibackup', restorable_on_current_db: false },
+    { filename: 'old.sql', legacy: true, has_metadata: true },
+    { filename: 'incomplete.sql', legacy: true, has_metadata: false },
+  ].map(backup => ({ ...backup, size: 10, modified: '2026-01-01' }));
+  api.defaults.adapter = async config => {
+    requests.push(config);
+    let data = {};
+    if (config.url === '/backup/') data = backups;
+    if (config.url === '/backup/compatibility-map') data = { revisions: [], matrix: [], explicit_rules: [] };
+    if (config.url === '/backup/schedule') data = Object.fromEntries(
+      ['BACKUP_FREQUENCY', 'BACKUP_INTERVAL_DAYS', 'BACKUP_INTERVAL_HOURS', 'BACKUP_INTERVAL_MINUTES', 'BACKUP_RETENTION'].map(key => [key, { value: key === 'BACKUP_FREQUENCY' ? 'none' : '0' }]));
+    if (config.url === '/backup/delete-bulk') {
+      const { filenames } = JSON.parse(config.data);
+      backups = backups.filter(backup => !filenames.includes(backup.filename));
+      data = { deleted: filenames, missing: [], invalid: [] };
+    }
+    return { config, data, status: 200, statusText: 'OK', headers: {} };
+  };
+  await act(async () => root.render(createElement(BackupManagementPage, { key: 'mixed-bulk-backups' })));
+  assert.equal(document.querySelectorAll('li input[type="checkbox"]').length, 4);
+  await click(document, 'Seleziona tutti (visibili)');
+  assert.equal(document.querySelectorAll('li input:checked').length, 4);
+  assert.equal([...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Scarica selezionati (4)').disabled, true);
+  assert.equal([...document.querySelectorAll('button')].find(button => button.textContent.includes('Confronta 2 backup')).disabled, true);
+  await click(document, 'Deseleziona');
+  for (const filename of ['old.sql', 'incomplete.sql']) {
+    await act(async () => document.querySelector(`input[title="Seleziona ${filename}"]`).click());
+  }
+  assert.equal([...document.querySelectorAll('button')].find(button => button.textContent.includes('Confronta 2 backup')).disabled, true);
+  await click(document, 'Deseleziona');
+  for (const filename of ['current.hibackup', 'incompatible.hibackup']) {
+    await act(async () => document.querySelector(`input[title="Seleziona ${filename}"]`).click());
+  }
+  assert.equal([...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Scarica selezionati (2)').disabled, false);
+  assert.equal([...document.querySelectorAll('button')].find(button => button.textContent.includes('Confronta 2 backup')).disabled, false);
+  await click(document, 'Seleziona tutti (visibili)');
+  await click(document, 'Elimina selezionati (4)');
+  let dialog = document.querySelector('[role="dialog"]');
+  assert.match(dialog.textContent, /sql\.meta\.json/);
+  await click(dialog, 'Annulla');
+  assert.equal(requests.some(req => req.url === '/backup/delete-bulk'), false);
+  await click(document, 'Elimina selezionati (4)');
+  dialog = document.querySelector('[role="dialog"]');
+  await click(dialog, 'Elimina');
+  const request = requests.find(req => req.url === '/backup/delete-bulk');
+  assert.deepEqual(JSON.parse(request.data), {
+    confirm: true, filenames: ['current.hibackup', 'incompatible.hibackup', 'old.sql', 'incomplete.sql'],
+  });
+  assert.equal(document.querySelectorAll('li').length, 0);
+  assert.match(document.body.textContent, /Eliminati 4 backup con successo/);
+});
+
+test('partially failed bulk backup deletion keeps remaining legacy files selected for retry', async () => {
+  let backups = [
+    { filename: 'old.sql', legacy: true, has_metadata: true },
+    { filename: 'incompatible.hibackup', restorable_on_current_db: false },
+  ].map(backup => ({ ...backup, size: 10, modified: '2026-01-01' }));
+  let fail = true;
+  api.defaults.adapter = async config => {
+    let data = {};
+    if (config.url === '/backup/') data = backups;
+    if (config.url === '/backup/compatibility-map') data = { revisions: [], matrix: [], explicit_rules: [] };
+    if (config.url === '/backup/schedule') data = Object.fromEntries(
+      ['BACKUP_FREQUENCY', 'BACKUP_INTERVAL_DAYS', 'BACKUP_INTERVAL_HOURS', 'BACKUP_INTERVAL_MINUTES', 'BACKUP_RETENTION'].map(key => [key, { value: key === 'BACKUP_FREQUENCY' ? 'none' : '0' }]));
+    if (config.url === '/backup/delete-bulk') {
+      data = { deleted: fail ? ['incompatible.hibackup'] : ['old.sql'], missing: fail ? ['old.sql'] : [], invalid: [] };
+      backups = backups.filter(backup => !data.deleted.includes(backup.filename));
+    }
+    return { config, data, status: 200, statusText: 'OK', headers: {} };
+  };
+  await act(async () => root.render(createElement(BackupManagementPage, { key: 'partial-bulk-backups' })));
+  await click(document, 'Seleziona tutti (visibili)');
+  await click(document, 'Elimina selezionati (2)');
+  await click(document.querySelector('[role="dialog"]'), 'Elimina');
+  assert.equal(document.querySelector('input[title="Seleziona old.sql"]').checked, true);
+  assert.match(document.body.textContent, /Non eliminati: 1/);
+  fail = false;
+  await click(document, 'Elimina selezionati (1)');
+  await click(document.querySelector('[role="dialog"]'), 'Elimina');
+  assert.equal(document.querySelectorAll('li').length, 0);
+});
+
 test('history actions require confirmation and retain their distinct targets', async () => {
   const requests = [];
   let closed = 0;

@@ -253,6 +253,9 @@ def test_in_place_conversion_rejects_external_symlinks(client, tmp_path):
         assert exc.value.status_code == 400
         assert client.post("/backup/convert-legacy/linked.sql").status_code == 400
         assert client.request("DELETE", "/backup/legacy/linked.sql", json=True).status_code == 400
+        response = client.post("/backup/delete-bulk", json={"confirm": True, "filenames": ["linked.sql"]})
+        assert response.json()["invalid"] == ["linked.sql"]
+        assert response.json()["deleted"] == []
         assert outside.exists()
     finally:
         outside.unlink()
@@ -295,10 +298,71 @@ def test_legacy_delete_surfaces_partial_failure_and_can_be_retried(client, tmp_p
     assert not list(tmp_path.iterdir())
 
 
+def test_bulk_delete_accepts_archives_and_legacy_pairs_without_conversion(client, tmp_path):
+    write_legacy_pair(tmp_path)
+    (tmp_path / "incomplete.sql").write_text("legacy without sidecar")
+    (tmp_path / "incompatible.hibackup").write_bytes(b"not-restorable")
+    (tmp_path / "old.hibackup").write_bytes(b"converted-copy-to-keep")
+    payload = {
+        "confirm": True,
+        "filenames": ["old.sql", "incomplete.sql", "incompatible.hibackup", "missing.sql", "../outside.sql", "other.txt"],
+    }
+    assert client.post("/backup/delete-bulk", json={**payload, "confirm": False}).status_code == 400
+    assert (tmp_path / "old.sql").exists()
+    assert client.post("/backup/delete-bulk", json={"confirm": True, "filenames": []}).status_code == 400
+    response = client.post("/backup/delete-bulk", json=payload)
+    assert response.status_code == 200
+    assert response.json()["deleted"] == ["old.sql", "incomplete.sql", "incompatible.hibackup"]
+    assert response.json()["missing"] == ["missing.sql"]
+    assert response.json()["invalid"] == ["../outside.sql", "other.txt"]
+    assert list(tmp_path.iterdir()) == [tmp_path / "old.hibackup"]
+    assert (tmp_path / "old.hibackup").read_bytes() == b"converted-copy-to-keep"
+
+
+def test_bulk_delete_checks_legacy_sidecar_path_before_removing_either_file(client, tmp_path):
+    outside = tmp_path.parent / f"{tmp_path.name}-outside-meta.json"
+    outside.write_bytes(b"external-metadata")
+    try:
+        (tmp_path / "linked.sql").write_bytes(b"keep-sql")
+        (tmp_path / "linked.sql.meta.json").symlink_to(outside)
+        response = client.post("/backup/delete-bulk", json={"confirm": True, "filenames": ["linked.sql"]})
+        assert response.status_code == 200
+        assert response.json()["invalid"] == ["linked.sql"]
+        assert response.json()["deleted"] == []
+        assert (tmp_path / "linked.sql").read_bytes() == b"keep-sql"
+        assert outside.read_bytes() == b"external-metadata"
+    finally:
+        outside.unlink()
+
+
+def test_bulk_legacy_delete_reports_partial_failure_and_retries(client, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    write_legacy_pair(tmp_path)
+    unlink = Path.unlink
+
+    def fail_sql(path, *args, **kwargs):
+        if path.name == "old.sql":
+            raise PermissionError("test")
+        return unlink(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", fail_sql)
+        response = client.post("/backup/delete-bulk", json={"confirm": True, "filenames": ["old.sql"]})
+    assert response.status_code == 200
+    assert response.json()["deleted"] == []
+    assert response.json()["missing"] == ["old.sql"]
+    assert (tmp_path / "old.sql").exists()
+    retry = client.post("/backup/delete-bulk", json={"confirm": True, "filenames": ["old.sql"]})
+    assert retry.json()["deleted"] == ["old.sql"]
+    assert not list(tmp_path.iterdir())
+
+
 def test_legacy_endpoints_require_login(client):
     client.app.dependency_overrides.clear()
     assert client.post("/backup/convert-legacy/old.sql").status_code == 401
     assert client.request("DELETE", "/backup/legacy/old.sql", json=True).status_code == 401
+    assert client.post("/backup/delete-bulk", json={"confirm": True, "filenames": ["old.sql"]}).status_code == 401
 
 
 @pytest.mark.parametrize("sidecar_name,sidecar_content", [

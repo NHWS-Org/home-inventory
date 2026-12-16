@@ -776,15 +776,19 @@ def delete_backups_bulk(payload: BackupBulkDeleteRequest):
     invalid: list[str] = []
     for filename in payload.filenames:
         try:
-            file_path = _safe_backup_path(filename)
+            file_paths = [
+                _safe_backup_path(f"{filename}.meta.json", extension=".sql.meta.json"),
+                _safe_backup_path(filename, extension=".sql"),
+            ] if filename.endswith(".sql") else [_safe_backup_path(filename)]
         except HTTPException:
             invalid.append(filename)
             continue
-        if not file_path.is_file():
+        if not any(file_path.is_file() for file_path in file_paths):
             missing.append(filename)
             continue
         try:
-            file_path.unlink()
+            for file_path in file_paths:
+                file_path.unlink(missing_ok=filename.endswith(".sql"))
             deleted.append(filename)
         except OSError:
             logger.exception("Errore durante la cancellazione del backup %s", filename)
