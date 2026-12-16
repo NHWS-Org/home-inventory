@@ -585,6 +585,127 @@ test('mobile filter sheet preserves search independence, sort state and removabl
   await click('Chiudi');
 });
 
+test('item sort editor configures metadata and multiple criteria, persists per container, and restores on reload', async () => {
+  const adapter = api.defaults.adapter;
+  const width = window.innerWidth;
+  const savedStorage = { ...localStorage };
+  const definition = { id: 7, label: 'Peso', field_type: 'NUMBER', list_options: [], is_active: true };
+  const container = id => ({ id, name: `Casa ${id}`, version_num: 1, owner: { username: 'admin' }, item_count: 3, data_mod: '2026-01-01' });
+  const items = [
+    { id: 1, name: 'Pane', description: 'vecchio', data_mod: '2026-01-01', metadata_values: [{ id: 1, definition_id: 7, field_type: 'NUMBER', value_number: '10' }] },
+    { id: 2, name: 'Pane', description: 'recente', data_mod: '2026-03-01', metadata_values: [{ id: 2, definition_id: 7, field_type: 'NUMBER', value_number: '2' }] },
+    { id: 3, name: 'Zucchero', description: 'senza peso', data_mod: '2026-02-01', metadata_values: [] },
+  ].map(item => ({ ...item, quantity: 1, priority: 0, version_num: 1 }));
+  const mount = async (id, key) => act(async () => root.render(createElement(MemoryRouter, {
+    key, initialEntries: [`/inventories/${id}`],
+  }, createElement(AuthContext.Provider, { value: { user: { role: { name: 'admin' } } } },
+    createElement(Routes, null, createElement(Route, { path: '/inventories/:id', element: createElement(GenericDetailPage) }))))));
+  const open = async () => act(async () => document.querySelector('button[aria-label="Filtri e ordinamento"]').click());
+  const choose = async (label, value) => act(async () => {
+    const select = document.querySelector(`select[aria-label="${label}"]`);
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const clickLabel = async label => act(async () => document.querySelector(`[aria-label="${label}"]`).click());
+  const clickText = async text => act(async () => [...document.querySelectorAll('button')].find(button => button.textContent.trim() === text).click());
+  const descriptions = () => [...document.querySelectorAll('li')].map(li =>
+    ['vecchio', 'recente', 'senza peso'].find(value => li.textContent.includes(value)));
+  try {
+    localStorage.clear();
+    api.defaults.adapter = async config => ({
+      config, status: 200, statusText: 'OK', headers: {},
+      data: config.url === '/inventory/' ? [container(1), container(2)]
+        : /^\/inventory\/\d+$/.test(config.url) ? container(Number(config.url.split('/')[2]))
+        : config.url === '/metadata/applicable' ? [definition]
+        : config.url.startsWith('/inventory/item/') ? items : [],
+    });
+    for (const viewport of [390, 1280]) {
+      localStorage.clear();
+      window.innerWidth = viewport;
+      await mount(1, `${viewport}-first`);
+      assert.deepEqual(descriptions(), ['vecchio', 'recente', 'senza peso']);
+      await open();
+      assert.ok([...document.querySelector('select[aria-label="Campo ordinamento 1"]').options].some(option => option.value === 'metadata:7'));
+      await clickText('Aggiungi criterio');
+      await choose('Campo ordinamento 2', 'date');
+      await choose('Direzione ordinamento 2', 'desc');
+      assert.deepEqual(descriptions(), ['recente', 'vecchio', 'senza peso']);
+      await clickLabel('Sposta criterio 2 in alto');
+      assert.deepEqual(descriptions(), ['recente', 'senza peso', 'vecchio']);
+      await choose('Campo ordinamento 1', 'metadata:7');
+      await choose('Direzione ordinamento 1', 'asc');
+      assert.deepEqual(descriptions(), ['recente', 'vecchio', 'senza peso']);
+      await choose('Direzione ordinamento 1', 'desc');
+      assert.deepEqual(descriptions(), ['vecchio', 'recente', 'senza peso']);
+      await clickText('Chiudi');
+      await mount(2, `${viewport}-other`);
+      assert.deepEqual(descriptions(), ['vecchio', 'recente', 'senza peso']);
+      await mount(1, `${viewport}-reload`);
+      await open();
+      assert.equal(document.querySelector('select[aria-label="Campo ordinamento 1"]').value, 'metadata:7');
+      assert.equal(document.querySelector('select[aria-label="Direzione ordinamento 1"]').value, 'desc');
+      assert.equal(document.querySelector('select[aria-label="Campo ordinamento 2"]').value, 'name');
+      await clickLabel('Rimuovi criterio 2');
+      assert.equal(document.querySelector('select[aria-label="Campo ordinamento 2"]'), null);
+      assert.equal(document.querySelector('button[aria-label="Rimuovi criterio 1"]').disabled, true);
+    }
+  } finally {
+    await act(async () => root.render(null));
+    api.defaults.adapter = adapter;
+    window.innerWidth = width;
+    localStorage.clear();
+    for (const [key, value] of Object.entries(savedStorage)) localStorage.setItem(key, value);
+  }
+});
+
+test('checklist metadata ordering remains inside completion and priority groups', async () => {
+  const adapter = api.defaults.adapter;
+  const savedStorage = { ...localStorage };
+  try {
+    localStorage.clear();
+    const container = { id: 8, name: 'Lista', owner: { username: 'admin' }, item_count: 4, version_num: 1, data_mod: '2026-01-01' };
+    const rows = [
+      { id: 1, name: 'Banana', quantity: 0, priority: 1, value_number: '2' },
+      { id: 2, name: 'Acqua', quantity: 0, priority: 2, value_number: '8' },
+      { id: 3, name: 'Caffè', quantity: 0, priority: 1, value_number: '10' },
+      { id: 4, name: 'Dolce', quantity: 1, priority: 2, value_number: '99' },
+    ].map(({ value_number, ...row }) => ({
+      ...row, description: '', version_num: 1, data_mod: '2026-01-01',
+      metadata_values: [{ id: row.id, definition_id: 7, field_type: 'NUMBER', value_number }],
+    }));
+    api.defaults.adapter = async config => ({
+      config, status: 200, statusText: 'OK', headers: {},
+      data: config.url === '/checklist/' ? [container]
+        : config.url === '/checklist/8' ? container
+        : config.url === '/checklist/item/8/' ? rows
+        : config.url === '/metadata/applicable' ? [{ id: 7, label: 'Peso', field_type: 'NUMBER', list_options: [], is_active: true }]
+        : [],
+    });
+    await act(async () => root.render(createElement(MemoryRouter, { key: 'checklist-metadata-sort', initialEntries: ['/checklists/8'] },
+      createElement(AuthContext.Provider, { value: { user: { role: { name: 'admin' } } } },
+        createElement(Routes, null, createElement(Route, { path: '/checklists/:id', element: createElement(GenericDetailPage) }))))));
+    await act(async () => document.querySelector('button[aria-label="Filtri e ordinamento"]').click());
+    await act(async () => {
+      const field = document.querySelector('select[aria-label="Campo ordinamento 1"]');
+      field.value = 'metadata:7';
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => {
+      const direction = document.querySelector('select[aria-label="Direzione ordinamento 1"]');
+      direction.value = 'desc';
+      direction.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    assert.deepEqual([...document.querySelectorAll('li')].map(li =>
+      rows.find(row => li.textContent.includes(row.name)).name), ['Acqua', 'Caffè', 'Banana', 'Dolce']);
+    assert.match(document.querySelector('[role="dialog"]').textContent, /item non completati/);
+  } finally {
+    await act(async () => root.render(null));
+    api.defaults.adapter = adapter;
+    localStorage.clear();
+    for (const [key, value] of Object.entries(savedStorage)) localStorage.setItem(key, value);
+  }
+});
+
 test('back to top scrolls the page container to zero, including filters, on mobile and desktop', async () => {
   const width = window.innerWidth;
   const windowScroll = window.scrollTo;
@@ -651,7 +772,7 @@ test('back to top scrolls the page container to zero, including filters, on mobi
                 assert.match(dialog.textContent, /Barcode/);
                 assert.match(dialog.textContent, /Filtro salvato/);
                 assert.equal(dialog.textContent.includes('Prima alta'), path === 'checklists');
-                const sort = dialog.querySelector('select');
+                const sort = dialog.querySelector('select[aria-label="Campo ordinamento 1"]');
                 assert.deepEqual([...sort.options].map(option => option.value), path === 'checklists' ? ['name', 'date'] : ['name', 'date', 'quantity']);
                 await act(async () => document.querySelector('button[aria-label="Chiudi filtri"]').click());
               }

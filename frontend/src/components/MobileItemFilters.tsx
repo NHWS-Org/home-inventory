@@ -5,14 +5,9 @@ import { useBottomSheetDrag } from './useBottomSheetDrag';
 import { adminButton, adminControl } from './adminStyles';
 import type { FilterTemplateListItem } from '../types';
 
-interface Props<Sort extends string> {
+interface CommonProps {
   search: string;
   onSearch: (value: string) => void;
-  sortBy: Sort;
-  sortOptions: ReadonlyArray<{ value: Sort; label: string }>;
-  onSortBy: (value: Sort) => void;
-  sortOrder: 'asc' | 'desc';
-  onSortOrder: (value: 'asc' | 'desc') => void;
   checklist?: boolean;
   priorityOrder?: 'asc' | 'desc';
   onPriorityOrder?: (value: 'asc' | 'desc') => void;
@@ -29,6 +24,17 @@ interface Props<Sort extends string> {
   selectionActions?: ReactNode;
 }
 
+type Props<Sort extends string> = CommonProps & (
+  | { sortEditor: ReactNode }
+  | {
+    sortBy: Sort;
+    sortOptions: ReadonlyArray<{ value: Sort; label: string }>;
+    onSortBy: (value: Sort) => void;
+    sortOrder: 'asc' | 'desc';
+    onSortOrder: (value: 'asc' | 'desc') => void;
+  }
+);
+
 export default function MobileItemFilters<Sort extends string>(props: Props<Sort>) {
   const [open, setOpen] = useState(false);
   const drag = useBottomSheetDrag(() => setOpen(false));
@@ -37,8 +43,9 @@ export default function MobileItemFilters<Sort extends string>(props: Props<Sort
   const activeCount = Number(hasBarcode) + Number(hasMetadata);
   const control = `${adminControl} text-base md:text-sm`;
   const segment = (selected: boolean) => `min-h-11 min-w-0 flex-1 rounded-lg px-2 text-sm ${selected ? 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-100' : 'text-gray-700 dark:text-gray-200'}`;
-  const ascending = props.sortBy === 'name' ? 'A → Z' : 'Crescente';
-  const descending = props.sortBy === 'name' ? 'Z → A' : 'Decrescente';
+  const simpleSort = 'sortBy' in props ? props : null;
+  const ascending = simpleSort?.sortBy === 'name' ? 'A → Z' : 'Crescente';
+  const descending = simpleSort?.sortBy === 'name' ? 'Z → A' : 'Decrescente';
 
   return (
     <>
@@ -101,21 +108,23 @@ export default function MobileItemFilters<Sort extends string>(props: Props<Sort
               <button type="button" onClick={() => setOpen(false)} aria-label="Chiudi filtri" className="grid h-11 w-11 place-items-center rounded-xl"><FiX aria-hidden="true" /></button>
             </div>
             <div className="space-y-4">
+              {simpleSort ? <>
               <label className="block text-sm font-medium">
                 Ordina per
-                <select value={props.sortBy} onChange={(event) => {
-                  const option = props.sortOptions.find(option => option.value === event.target.value);
-                  if (option) props.onSortBy(option.value);
+                <select value={simpleSort.sortBy} onChange={(event) => {
+                  const option = simpleSort.sortOptions.find(option => option.value === event.target.value);
+                  if (option) simpleSort.onSortBy(option.value);
                 }} className={`${control} mt-1`}>
-                  {props.sortOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  {simpleSort.sortOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
               </label>
               <fieldset>
                 <legend className="mb-1 text-sm font-medium">Direzione</legend>
                 <div className="flex rounded-xl border border-gray-300 p-1 dark:border-gray-600">
-                  {(['asc', 'desc'] as const).map(value => <button key={value} type="button" aria-pressed={props.sortOrder === value} onClick={() => props.onSortOrder(value)} className={segment(props.sortOrder === value)}>{value === 'asc' ? ascending : descending}</button>)}
+                  {(['asc', 'desc'] as const).map(value => <button key={value} type="button" aria-pressed={simpleSort.sortOrder === value} onClick={() => simpleSort.onSortOrder(value)} className={segment(simpleSort.sortOrder === value)}>{value === 'asc' ? ascending : descending}</button>)}
                 </div>
               </fieldset>
+              </> : 'sortEditor' in props ? props.sortEditor : null}
               {props.checklist && (
                 <fieldset>
                   <legend className="mb-1 text-sm font-medium">Priorità</legend>

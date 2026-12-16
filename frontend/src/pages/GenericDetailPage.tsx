@@ -27,6 +27,8 @@ import { adminButton, adminControl } from "../components/adminStyles";
 import ContainerNavigation from "../components/ContainerNavigation";
 import { getApiErrorMessage, getErrorMessage } from "../utils/errorMessages";
 import { formatDateTime } from "../utils/dateTime";
+import ItemSortEditor from "../components/ItemSortEditor";
+import { readItemSortCriteria, sortItems, type ItemSortField } from "../utils/itemSorting";
 
 interface Props {
   item: Item;
@@ -869,19 +871,12 @@ function InventoryDetailContent() {
   const [deleteTargets, setDeleteTargets] = useState<number[] | null>(null);
   const [deleteError, setDeleteError] = useState('');
   const [deletingItems, setDeletingItems] = useState(false);
-  const [sortBy, setSortBy] = useState<'name' | 'date' | 'quantity'>(() => {
-    const stored = localStorage.getItem('item_sortBy');
-    // Migrazione: se era "date" (vecchio default), "priority" o non impostato, passa a "name"
-    if (stored === 'name' || stored === 'quantity') {
-      return stored;
-    }
-    localStorage.setItem('item_sortBy', 'name');
-    return 'name';
-  });
-  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>(() => {
-    const stored = localStorage.getItem('item_sortOrder');
-    if (stored === 'asc' || stored === 'desc') return stored;
-    return 'asc';
+  const sortStorageKey = `item_sortCriteria:${basePath}:${id}`;
+  const [sortCriteria, setSortCriteria] = useState(() => {
+    const saved = readItemSortCriteria(sortStorageKey);
+    if (!isChecklist || !saved.some(criterion => criterion.field === 'quantity')) return saved;
+    const available = saved.filter(criterion => criterion.field !== 'quantity');
+    return available.length ? available : [{ field: 'name' as const, direction: saved[0].direction }];
   });
   // Ordinamento per priorità: separato e prioritario rispetto agli altri criteri (solo checklist)
   const [prioritySortOrder, setPrioritySortOrder] = useState<'asc' | 'desc'>(() => {
@@ -1046,12 +1041,11 @@ function InventoryDetailContent() {
   }, [filterTemplates, selectedTemplateId, initialFilterId]);
 
   useEffect(() => {
-    localStorage.setItem("item_sortBy", sortBy);
-    localStorage.setItem("item_sortOrder", sortOrder);
+    localStorage.setItem(sortStorageKey, JSON.stringify(sortCriteria));
     localStorage.setItem("item_prioritySortOrder", prioritySortOrder);
-  }, [sortBy, sortOrder, prioritySortOrder]);
+  }, [sortCriteria, sortStorageKey, prioritySortOrder]);
 
-  const sortedItems = [...items]
+  const sortedItems = sortItems(items
     .filter((item) => {
       const matchesMetadata = metadataFilteredItemIds === null || metadataFilteredItemIds.includes(item.id);
       const normalizedFilter = filterText.toLowerCase();
@@ -1078,28 +1072,15 @@ function InventoryDetailContent() {
         barcodeFilter === 'all' || (barcodeFilter === 'with' ? hasBarcodes : !hasBarcodes);
 
       return matchesMetadata && matchesText && matchesBarcodeFilter;
-    })
-    .sort((a, b) => {
-      // 1) Completato/non completato (checklist) o quantità zero in fondo (inventario)
-      if (isChecklist) {
-        const aDone = a.quantity > 0;
-        const bDone = b.quantity > 0;
-        if (aDone !== bDone) return aDone ? 1 : -1;
-        // 2) Priorità: criterio prioritario e separato (default: alta prima)
-        const priorityDiff = (b.priority ?? 0) - (a.priority ?? 0);
-        if (priorityDiff !== 0) return prioritySortOrder === "desc" ? priorityDiff : -priorityDiff;
-      } else {
-        if (a.quantity === 0 && b.quantity > 0) return 1;
-        if (a.quantity > 0 && b.quantity === 0) return -1;
-      }
-      // 3) Criterio di ordinamento selezionato
-      let result = 0;
-      const activeSortBy = isChecklist && sortBy === "quantity" ? "name" : sortBy;
-      if (activeSortBy === "name") result = a.name.localeCompare(b.name);
-      else if (activeSortBy === "quantity") result = a.quantity - b.quantity;
-      else result = new Date(a.data_mod).getTime() - new Date(b.data_mod).getTime();
-      return sortOrder === "asc" ? result : -result;
-    });
+    }), sortCriteria, metadataDefinitions, isChecklist, prioritySortOrder);
+
+  const itemSortOptions: Array<{ value: ItemSortField; label: string }> = [
+    { value: 'name', label: 'Nome' },
+    { value: 'date', label: 'Data modifica' },
+    ...(!isChecklist ? [{ value: 'quantity' as const, label: 'Quantità' }] : []),
+    ...metadataDefinitions.filter(definition => definition.is_active)
+      .map(definition => ({ value: `metadata:${definition.id}` as const, label: `Metadato: ${definition.label}` })),
+  ];
 
     const handleCSVImport = async (csvText: string) => {
         if (!inventory) return;
@@ -1309,15 +1290,7 @@ function InventoryDetailContent() {
             <MobileItemFilters
               search={filterText}
               onSearch={setFilterText}
-              sortBy={isChecklist && sortBy === 'quantity' ? 'name' : sortBy}
-              sortOptions={[
-                { value: 'name', label: 'Nome' },
-                { value: 'date', label: 'Data modifica' },
-                ...(!isChecklist ? [{ value: 'quantity' as const, label: 'Quantità' }] : []),
-              ]}
-              onSortBy={(value) => { localStorage.setItem('item_sortBy', value); setSortBy(value); }}
-              sortOrder={sortOrder}
-              onSortOrder={(value) => { localStorage.setItem('item_sortOrder', value); setSortOrder(value); }}
+              sortEditor={<ItemSortEditor criteria={sortCriteria} options={itemSortOptions} onChange={setSortCriteria} checklist={isChecklist} />}
               checklist={isChecklist}
               priorityOrder={prioritySortOrder}
               onPriorityOrder={(value) => { localStorage.setItem('item_prioritySortOrder', value); setPrioritySortOrder(value); }}
