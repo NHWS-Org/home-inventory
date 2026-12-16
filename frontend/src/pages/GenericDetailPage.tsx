@@ -28,7 +28,9 @@ import ContainerNavigation from "../components/ContainerNavigation";
 import { getApiErrorMessage, getErrorMessage } from "../utils/errorMessages";
 import { formatDateTime } from "../utils/dateTime";
 import ItemSortEditor from "../components/ItemSortEditor";
-import { readItemSortCriteria, sortItems, type ItemSortField } from "../utils/itemSorting";
+import { sortItems, type ItemSortField } from "../utils/itemSorting";
+import { useItemSortPreferences } from "../useItemSortPreferences";
+import FeedbackMessage from "../components/FeedbackMessage";
 
 interface Props {
   item: Item;
@@ -822,7 +824,8 @@ export function SwipeableItemRow({
 
 export default function InventoryDetailPage() {
   const location = useLocation();
-  return <InventoryDetailContent key={location.pathname} />;
+  const user = useContext(AuthContext)?.user;
+  return <InventoryDetailContent key={`${location.pathname}:${user?.id}`} />;
 }
 
 function InventoryDetailContent() {
@@ -871,19 +874,9 @@ function InventoryDetailContent() {
   const [deleteTargets, setDeleteTargets] = useState<number[] | null>(null);
   const [deleteError, setDeleteError] = useState('');
   const [deletingItems, setDeletingItems] = useState(false);
-  const sortStorageKey = `item_sortCriteria:${basePath}:${id}`;
-  const [sortCriteria, setSortCriteria] = useState(() => {
-    const saved = readItemSortCriteria(sortStorageKey);
-    if (!isChecklist || !saved.some(criterion => criterion.field === 'quantity')) return saved;
-    const available = saved.filter(criterion => criterion.field !== 'quantity');
-    return available.length ? available : [{ field: 'name' as const, direction: saved[0].direction }];
-  });
-  // Ordinamento per priorità: separato e prioritario rispetto agli altri criteri (solo checklist)
-  const [prioritySortOrder, setPrioritySortOrder] = useState<'asc' | 'desc'>(() => {
-    const stored = localStorage.getItem('item_prioritySortOrder');
-    if (stored === 'asc' || stored === 'desc') return stored;
-    return 'desc';
-  });
+  const sortPreferences = useItemSortPreferences(user?.id, id, isChecklist);
+  const sortCriteria = sortPreferences.criteria;
+  const prioritySortOrder = sortPreferences.priority;
   const [itemBeingEdited, setItemBeingEdited] = useState<Item | null>(null);
   const [isCloning, setIsCloning] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -1039,11 +1032,6 @@ function InventoryDetailContent() {
       setMetadataFilterSummary(null);
     }
   }, [filterTemplates, selectedTemplateId, initialFilterId]);
-
-  useEffect(() => {
-    localStorage.setItem(sortStorageKey, JSON.stringify(sortCriteria));
-    localStorage.setItem("item_prioritySortOrder", prioritySortOrder);
-  }, [sortCriteria, sortStorageKey, prioritySortOrder]);
 
   const sortedItems = sortItems(items
     .filter((item) => {
@@ -1290,10 +1278,19 @@ function InventoryDetailContent() {
             <MobileItemFilters
               search={filterText}
               onSearch={setFilterText}
-              sortEditor={<ItemSortEditor criteria={sortCriteria} options={itemSortOptions} onChange={setSortCriteria} checklist={isChecklist} />}
-              checklist={isChecklist}
+              sortEditor={sortPreferences.loaded
+                ? <>
+                  <ItemSortEditor criteria={sortCriteria} options={itemSortOptions} onChange={sortPreferences.saveCriteria} checklist={isChecklist} />
+                  {sortPreferences.loadError && <FeedbackMessage type="error">Impossibile caricare gli ordinamenti: viene usato temporaneamente quello predefinito. <button type="button" className="underline" onClick={sortPreferences.retryLoad}>Riprova</button></FeedbackMessage>}
+                  {sortPreferences.criteriaError && <FeedbackMessage type="error">Ordinamento non salvato. <button type="button" className="underline" onClick={sortPreferences.retryCriteria}>Riprova</button></FeedbackMessage>}
+                  {sortPreferences.priorityError && <FeedbackMessage type="error">Priorità non salvata. <button type="button" className="underline" onClick={sortPreferences.retryPriority}>Riprova</button></FeedbackMessage>}
+                </>
+                : sortPreferences.loadError
+                  ? <FeedbackMessage type="error">Impossibile caricare gli ordinamenti. <button type="button" className="underline" onClick={sortPreferences.retryLoad}>Riprova</button></FeedbackMessage>
+                  : <p role="status">Caricamento ordinamenti…</p>}
+              checklist={isChecklist && sortPreferences.loaded}
               priorityOrder={prioritySortOrder}
-              onPriorityOrder={(value) => { localStorage.setItem('item_prioritySortOrder', value); setPrioritySortOrder(value); }}
+              onPriorityOrder={sortPreferences.savePriority}
               barcode={barcodeFilter}
               onBarcode={setBarcodeFilter}
               templateId={selectedTemplateId}
@@ -1333,6 +1330,8 @@ function InventoryDetailContent() {
           )}
       </div>
 
+      {sortPreferences.criteriaError && <FeedbackMessage type="error">Ordinamento non salvato. <button type="button" className="underline" onClick={sortPreferences.retryCriteria}>Riprova</button></FeedbackMessage>}
+      {sortPreferences.priorityError && <FeedbackMessage type="error">Priorità non salvata. <button type="button" className="underline" onClick={sortPreferences.retryPriority}>Riprova</button></FeedbackMessage>}
       {loadError ? (
         <div role="alert" className="rounded-xl bg-red-50 p-3 text-red-700 dark:bg-red-950 dark:text-red-200">
           {loadError} <button type="button" className={adminButton.secondary} onClick={() => setLoadAttempt(value => value + 1)}>Riprova</button>

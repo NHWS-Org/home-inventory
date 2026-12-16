@@ -41,6 +41,7 @@ const { default: ContainerNavigation } = await server.ssrLoadModule('/src/compon
 const { InventoryPickerDialog } = await server.ssrLoadModule('/src/components/AssignmentDialogs.tsx');
 const { AuthContext } = await server.ssrLoadModule('/src/auth-context.tsx');
 const { api } = await server.ssrLoadModule('/src/api.ts');
+const { useItemSortPreferences } = await server.ssrLoadModule('/src/useItemSortPreferences.ts');
 const root = createRoot(document.getElementById('root'));
 after(async () => {
   await act(async () => root.unmount());
@@ -585,7 +586,7 @@ test('mobile filter sheet preserves search independence, sort state and removabl
   await click('Chiudi');
 });
 
-test('item sort editor configures metadata and multiple criteria, persists per container, and restores on reload', async () => {
+test('item sort editor saves multiple criteria remotely per container and restores on reload', async () => {
   const adapter = api.defaults.adapter;
   const width = window.innerWidth;
   const savedStorage = { ...localStorage };
@@ -598,7 +599,7 @@ test('item sort editor configures metadata and multiple criteria, persists per c
   ].map(item => ({ ...item, quantity: 1, priority: 0, version_num: 1 }));
   const mount = async (id, key) => act(async () => root.render(createElement(MemoryRouter, {
     key, initialEntries: [`/inventories/${id}`],
-  }, createElement(AuthContext.Provider, { value: { user: { role: { name: 'admin' } } } },
+  }, createElement(AuthContext.Provider, { value: { user: { id: 1, role: { name: 'admin' } } } },
     createElement(Routes, null, createElement(Route, { path: '/inventories/:id', element: createElement(GenericDetailPage) }))))));
   const open = async () => act(async () => document.querySelector('button[aria-label="Filtri e ordinamento"]').click());
   const choose = async (label, value) => act(async () => {
@@ -612,15 +613,24 @@ test('item sort editor configures metadata and multiple criteria, persists per c
     ['vecchio', 'recente', 'senza peso'].find(value => li.textContent.includes(value)));
   try {
     localStorage.clear();
-    api.defaults.adapter = async config => ({
+    const saved = new Map();
+    api.defaults.adapter = async config => {
+      if (config.url.startsWith('/sort-preferences/containers/')) {
+        if (config.method === 'put') saved.set(config.url, JSON.parse(config.data));
+        return { config, status: 200, statusText: 'OK', headers: {}, data: saved.get(config.url) ?? { criteria: [{ field: 'name', direction: 'asc' }] } };
+      }
+      return {
       config, status: 200, statusText: 'OK', headers: {},
       data: config.url === '/inventory/' ? [container(1), container(2)]
         : /^\/inventory\/\d+$/.test(config.url) ? container(Number(config.url.split('/')[2]))
         : config.url === '/metadata/applicable' ? [definition]
         : config.url.startsWith('/inventory/item/') ? items : [],
-    });
+      };
+    };
     for (const viewport of [390, 1280]) {
       localStorage.clear();
+      localStorage.setItem('item_sortCriteria:inventories:1', JSON.stringify([{ field: 'date', direction: 'desc' }]));
+      saved.clear();
       window.innerWidth = viewport;
       await mount(1, `${viewport}-first`);
       assert.deepEqual(descriptions(), ['vecchio', 'recente', 'senza peso']);
@@ -678,11 +688,13 @@ test('checklist metadata ordering remains inside completion and priority groups'
       data: config.url === '/checklist/' ? [container]
         : config.url === '/checklist/8' ? container
         : config.url === '/checklist/item/8/' ? rows
+        : config.url === '/sort-preferences/priority' ? { priority_order: 'desc' }
+        : config.url === '/sort-preferences/containers/8' ? { criteria: [{ field: 'name', direction: 'asc' }] }
         : config.url === '/metadata/applicable' ? [{ id: 7, label: 'Peso', field_type: 'NUMBER', list_options: [], is_active: true }]
         : [],
     });
     await act(async () => root.render(createElement(MemoryRouter, { key: 'checklist-metadata-sort', initialEntries: ['/checklists/8'] },
-      createElement(AuthContext.Provider, { value: { user: { role: { name: 'admin' } } } },
+      createElement(AuthContext.Provider, { value: { user: { id: 1, role: { name: 'admin' } } } },
         createElement(Routes, null, createElement(Route, { path: '/checklists/:id', element: createElement(GenericDetailPage) }))))));
     await act(async () => document.querySelector('button[aria-label="Filtri e ordinamento"]').click());
     await act(async () => {
@@ -706,6 +718,136 @@ test('checklist metadata ordering remains inside completion and priority groups'
   }
 });
 
+test('sort preference failures remain visible after navigation and can be retried', async () => {
+  const adapter = api.defaults.adapter;
+  const originalError = console.error;
+  let failRead = true;
+  let failWrite = true;
+  let saved = [{ field: 'name', direction: 'asc' }];
+  const criteriaUrl = '/sort-preferences/containers/41';
+  api.defaults.adapter = async config => {
+    if (config.url !== criteriaUrl) throw new Error(`Unexpected request: ${config.url}`);
+    if (config.method === 'get' && failRead) throw new Error('offline');
+    if (config.method === 'put') {
+      if (failWrite) throw new Error('offline');
+      saved = JSON.parse(config.data).criteria;
+    }
+    return { config, status: 200, statusText: 'OK', headers: {}, data: { criteria: saved } };
+  };
+  console.error = () => {};
+  function Probe() {
+    const prefs = useItemSortPreferences(41, '41', false);
+    return createElement('div', null,
+      createElement('output', null, prefs.loadError ? 'load error' : prefs.loaded ? `${prefs.criteria[0].field}:${prefs.criteriaError}` : 'loading'),
+      createElement('button', { onClick: prefs.retryLoad }, 'Retry load'),
+      createElement('button', { onClick: () => prefs.saveCriteria([{ field: 'date', direction: 'desc' }]) }, 'Change'),
+      createElement('button', { onClick: prefs.retryCriteria }, 'Retry save'));
+  }
+  const click = async text => act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === text).click());
+  try {
+    await act(async () => root.render(createElement(Probe, { key: 'first' })));
+    assert.equal(document.querySelector('output').textContent, 'load error');
+    failRead = false;
+    await click('Retry load');
+    assert.equal(document.querySelector('output').textContent, 'name:false');
+    await click('Change');
+    assert.equal(document.querySelector('output').textContent, 'date:true');
+    await act(async () => root.render(createElement(Probe, { key: 'reopened' })));
+    assert.equal(document.querySelector('output').textContent, 'date:true');
+    failWrite = false;
+    await click('Retry save');
+    assert.equal(document.querySelector('output').textContent, 'date:false');
+    await act(async () => root.render(createElement(Probe, { key: 'reloaded' })));
+    assert.equal(document.querySelector('output').textContent, 'date:false');
+  } finally {
+    await act(async () => root.render(null));
+    api.defaults.adapter = adapter;
+    console.error = originalError;
+  }
+});
+
+test('rapid sort changes are saved in order before reopening the container', async () => {
+  const adapter = api.defaults.adapter;
+  let release;
+  const firstWrite = new Promise(resolve => { release = resolve; });
+  let writes = 0;
+  let saved = [{ field: 'name', direction: 'asc' }];
+  api.defaults.adapter = async config => {
+    if (config.method === 'put') {
+      writes += 1;
+      if (writes === 1) await firstWrite;
+      saved = JSON.parse(config.data).criteria;
+    }
+    return { config, status: 200, statusText: 'OK', headers: {}, data: { criteria: saved } };
+  };
+  function Probe() {
+    const prefs = useItemSortPreferences(42, '42', false);
+    return createElement('div', null,
+      createElement('output', null, prefs.loaded ? prefs.criteria[0].field : 'loading'),
+      createElement('button', { onClick: () => prefs.saveCriteria([{ field: 'date', direction: 'asc' }]) }, 'Date'),
+      createElement('button', { onClick: () => prefs.saveCriteria([{ field: 'quantity', direction: 'desc' }]) }, 'Quantity'));
+  }
+  const click = async text => act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === text).click());
+  try {
+    await act(async () => root.render(createElement(Probe, { key: 'first' })));
+    await click('Date');
+    await click('Quantity');
+    await act(async () => root.render(createElement(Probe, { key: 'reopened' })));
+    assert.equal(document.querySelector('output').textContent, 'loading');
+    assert.equal(writes, 1);
+    await act(async () => { release(); await firstWrite; });
+    assert.equal(writes, 2);
+    assert.equal(document.querySelector('output').textContent, 'quantity');
+    assert.deepEqual(saved, [{ field: 'quantity', direction: 'desc' }]);
+  } finally {
+    release();
+    await act(async () => root.render(null));
+    api.defaults.adapter = adapter;
+  }
+});
+
+test('queued sort changes are not sent under a different login', async () => {
+  const adapter = api.defaults.adapter;
+  const originalError = console.error;
+  const originalToken = localStorage.getItem('access_token');
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  const authorizations = [];
+  localStorage.setItem('access_token', 'user-one');
+  console.error = () => {};
+  api.defaults.adapter = async config => {
+    if (config.method === 'put') {
+      authorizations.push(config.headers.Authorization);
+      await blocked;
+    }
+    return { config, status: 200, statusText: 'OK', headers: {}, data: { criteria: [{ field: 'name', direction: 'asc' }] } };
+  };
+  function Probe() {
+    const prefs = useItemSortPreferences(43, '43', false);
+    return createElement('div', null,
+      createElement('output', null, String(prefs.criteriaError)),
+      createElement('button', { onClick: () => prefs.saveCriteria([{ field: 'date', direction: 'asc' }]) }, 'Date'),
+      createElement('button', { onClick: () => prefs.saveCriteria([{ field: 'quantity', direction: 'asc' }]) }, 'Quantity'));
+  }
+  const click = async text => act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === text).click());
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    await click('Date');
+    await click('Quantity');
+    localStorage.setItem('access_token', 'user-two');
+    await act(async () => { release(); await blocked; });
+    assert.deepEqual(authorizations, ['Bearer user-one']);
+    assert.equal(document.querySelector('output').textContent, 'true');
+  } finally {
+    release();
+    await act(async () => root.render(null));
+    if (originalToken === null) localStorage.removeItem('access_token');
+    else localStorage.setItem('access_token', originalToken);
+    console.error = originalError;
+    api.defaults.adapter = adapter;
+  }
+});
+
 test('back to top scrolls the page container to zero, including filters, on mobile and desktop', async () => {
   const width = window.innerWidth;
   const windowScroll = window.scrollTo;
@@ -725,12 +867,14 @@ test('back to top scrolls the page container to zero, including filters, on mobi
               data: config.url === '/inventory/' || config.url === '/checklist/'
                 ? [container]
                 : config.url === '/inventory/1' || config.url === '/checklist/1'
-                  ? container : [],
+                  ? container
+                  : config.url === '/sort-preferences/containers/1' ? { criteria: [{ field: 'name', direction: 'asc' }] }
+                  : config.url === '/sort-preferences/priority' ? { priority_order: 'desc' } : [],
             });
             await act(async () => root.render(createElement(MemoryRouter, {
               key: `${viewport}-${path}-${detail}-${role}`,
               initialEntries: [`/${path}${detail ? '/1' : ''}`],
-            }, createElement(AuthContext.Provider, { value: { user: { role: { name: role } } } },
+            }, createElement(AuthContext.Provider, { value: { user: { id: 1, role: { name: role } } } },
               createElement('div', { 'data-page-scroll': true },
                 createElement(Routes, null, createElement(Route, {
                   path: `/${path}${detail ? '/:id' : ''}`,

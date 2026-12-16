@@ -52,7 +52,8 @@ export default function ItemSortEditor({ criteria, options, onChange, checklist 
           </div>
         );
       })}
-      <button type="button" className={adminButton.secondary} disabled={!available.length}
+      {criteria.length >= 50 && <p className="text-xs text-gray-600 dark:text-gray-400">Sono consentiti al massimo 50 criteri.</p>}
+      <button type="button" className={adminButton.secondary} disabled={!available.length || criteria.length >= 50}
         onClick={() => onChange([...criteria, { field: available[0].value, direction: 'asc' }])}>
         Aggiungi criterio
       </button>

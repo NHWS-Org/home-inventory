@@ -104,6 +104,8 @@ def test_base_restore_preserves_admin_and_remaps_user_foreign_keys(tmp_path, mon
     roles = Base.metadata.tables["roles"]
     users = Base.metadata.tables["users"]
     inventories = Base.metadata.tables["inventories"]
+    container_sorts = Base.metadata.tables["container_sort_preferences"]
+    user_sorts = Base.metadata.tables["user_sort_preferences"]
     with source_engine.begin() as connection:
         connection.execute(roles.insert().values(id=1, name="admin"))
         connection.execute(
@@ -131,6 +133,10 @@ def test_base_restore_preserves_admin_and_remaps_user_foreign_keys(tmp_path, mon
                 owner_id=1,
             )
         )
+        connection.execute(container_sorts.insert().values(
+            user_id=1, inventory_id=1, criteria=[{"field": "date", "direction": "desc"}],
+        ))
+        connection.execute(user_sorts.insert().values(user_id=1, priority_order="asc"))
 
     with target_engine.begin() as connection:
         connection.execute(roles.insert().values(id=1, name="admin"))
@@ -191,6 +197,12 @@ def test_base_restore_preserves_admin_and_remaps_user_foreign_keys(tmp_path, mon
         assert target_db.execute(
             select(inventories.c.owner_id).where(inventories.c.id == 1)
         ).scalar_one() == 5
+        assert target_db.execute(
+            select(container_sorts.c.criteria).where(container_sorts.c.user_id == 5)
+        ).scalar_one() == [{"field": "date", "direction": "desc"}]
+        assert target_db.execute(
+            select(user_sorts.c.priority_order).where(user_sorts.c.user_id == 5)
+        ).scalar_one() == "asc"
         assert target_db.execute(
             select(users.c.id).where(users.c.id == 6)
         ).first() is None

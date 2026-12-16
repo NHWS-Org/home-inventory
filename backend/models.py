@@ -237,6 +237,19 @@ class NotificationPreference(Base, LoggingData):
     in_app_enabled = Column(Boolean, nullable=False, default=False, server_default="0")
     push_enabled = Column(Boolean, nullable=False, default=False, server_default="0")
 
+
+class UserSortPreference(Base):
+    __tablename__ = "user_sort_preferences"
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    priority_order = Column(String(4), nullable=False, server_default="desc")
+
+
+class ContainerSortPreference(Base):
+    __tablename__ = "container_sort_preferences"
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    inventory_id = Column(Integer, ForeignKey("inventories.id", ondelete="CASCADE"), primary_key=True)
+    criteria = Column(JSON, nullable=False)
+
 ################################################
 class SecurityAudit(Base):
     __tablename__ = "security_audit"

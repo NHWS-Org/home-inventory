@@ -42,8 +42,13 @@ Nel dettaglio degli item, **Filtri e ordinamento** permette di combinare più
 criteri, anche per metadati attivi, impostando direzione e precedenza di ciascuno.
 I valori mancanti sono sempre in fondo; i campi elenco sono ordinati per etichetta.
 Restano prioritari gli item non completati e la priorità nelle liste, e gli item
-con quantità zero restano in fondo negli inventari. La configurazione è salvata
-nel browser separatamente per ogni contenitore.
+con quantità zero restano in fondo negli inventari. I criteri sono salvati sul
+server per utente e contenitore e sono disponibili sugli altri dispositivi alla
+successiva apertura; la direzione della priorità è personale e comune alle liste.
+Le vecchie preferenze del browser non vengono importate. In caso di errore di
+caricamento o salvataggio viene mostrato un avviso con la possibilità di riprovare.
+Sono consentiti fino a 50 criteri; modifiche contemporanee da dispositivi diversi
+seguono l'ultimo salvataggio ricevuto dal server.
 
 ### HTTPS e certificati frontend
 
@@ -582,7 +587,12 @@ In item details, **Filtri e ordinamento** supports multiple sort criteria,
 including active metadata, with independently configurable direction and
 precedence. Missing values always come last, and list metadata use display labels.
 Checklist completion and priority remain primary; inventory items with zero
-quantity remain last. Settings are saved in the browser per container.
+quantity remain last. Criteria are saved on the server per user and container,
+and are available on other devices when reopened; priority direction is personal
+and shared across checklists. Previous browser preferences are not imported.
+Load or save failures are reported with an option to retry.
+Up to 50 criteria are supported; concurrent changes from different devices use
+the last save received by the server.
 
 ### Frontend HTTPS
 

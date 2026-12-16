@@ -532,7 +532,7 @@ def test_new_migration_alembic_smoke_with_isolated_database():
             with Operations.context(MigrationContext.configure(connection)):
                 revision.downgrade()
         alembic("stamp", revision.down_revision)
-        assert alembic("heads").split() == ["c2d3e4f5a6b7", "(head)"]
+        assert alembic("heads").split() == ["d3e4f5a6b7c8", "(head)"]
         alembic("upgrade", "head")
         with engine.begin() as connection:
             assert {"scheduled_triggers", "trigger_runs", "trigger_subscriptions"} <= set(inspect(connection).get_table_names())

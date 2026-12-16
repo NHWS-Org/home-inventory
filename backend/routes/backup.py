@@ -56,6 +56,8 @@ DB_COMPATIBILITY_MATRIX: dict[tuple[str, str], dict[str, str]] = {
 }
 
 CORE_RESTORE_TABLES = {
+    "container_sort_preferences",
+    "user_sort_preferences",
     "scheduled_triggers",
     "trigger_runs",
     "trigger_subscriptions",
@@ -77,6 +79,8 @@ CORE_RESTORE_TABLES = {
 }
 
 RESTORE_DELETE_ORDER = [
+    "container_sort_preferences",
+    "user_sort_preferences",
     "trigger_runs",
     "trigger_subscriptions",
     "scheduled_triggers",
@@ -102,6 +106,8 @@ RESTORE_INSERT_ORDER = [
     "users",
     "groups",
     "inventories",
+    "container_sort_preferences",
+    "user_sort_preferences",
     "items",
     "metadata_definitions",
     "metadata_definition_assignments",

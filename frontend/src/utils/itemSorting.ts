@@ -10,31 +10,17 @@ function isItemSortField(field: unknown): field is ItemSortField {
   return typeof field === 'string' && /^(name|date|quantity|metadata:[1-9]\d*)$/.test(field);
 }
 
-export function readItemSortCriteria(key: string): ItemSortCriterion[] {
-  const saved = localStorage.getItem(key);
-  if (saved !== null) {
-    try {
-      const parsed: unknown = JSON.parse(saved);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const entries: unknown[] = parsed;
-        const criteria: ItemSortCriterion[] = [];
-        for (const entry of entries) {
-          if (typeof entry !== 'object' || entry === null || !('field' in entry) || !('direction' in entry)
-            || !isItemSortField(entry.field)
-            || (entry.direction !== 'asc' && entry.direction !== 'desc')
-            || criteria.some(criterion => criterion.field === entry.field)) throw new Error('Criterio non valido');
-          criteria.push({ field: entry.field, direction: entry.direction });
-        }
-        return criteria;
-      }
-      throw new Error('Nessun criterio');
-    } catch (error) {
-      console.warn('Ordinamento salvato non valido:', error);
-    }
+export function parseItemSortCriteria(value: unknown): ItemSortCriterion[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 50) throw new Error('Criteri di ordinamento non validi');
+  const criteria: ItemSortCriterion[] = [];
+  for (const entry of value as unknown[]) {
+    if (typeof entry !== 'object' || entry === null || !('field' in entry) || !('direction' in entry)
+      || !isItemSortField(entry.field)
+      || (entry.direction !== 'asc' && entry.direction !== 'desc')
+      || criteria.some(criterion => criterion.field === entry.field)) throw new Error('Criterio non valido');
+    criteria.push({ field: entry.field, direction: entry.direction });
   }
-  const previous = localStorage.getItem('item_sortBy');
-  const field = previous === 'quantity' || previous === 'date' ? previous : 'name';
-  return [{ field, direction: localStorage.getItem('item_sortOrder') === 'desc' ? 'desc' : 'asc' }];
+  return criteria;
 }
 
 function metadataValue(item: Item, definition: MetadataDefinition): string | number | null {

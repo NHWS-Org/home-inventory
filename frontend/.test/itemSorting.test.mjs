@@ -4,7 +4,7 @@ import { createServer } from 'vite';
 
 const server = await createServer({ appType: 'custom', configFile: false, logLevel: 'error', server: { middlewareMode: true, ws: false } });
 after(() => server.close());
-const { sortItems, readItemSortCriteria } = await server.ssrLoadModule('/src/utils/itemSorting.ts');
+const { sortItems, parseItemSortCriteria } = await server.ssrLoadModule('/src/utils/itemSorting.ts');
 const definitions = [
   { id: 1, field_type: 'NUMBER', is_active: true, list_options: [] },
   { id: 2, field_type: 'BOOLEAN', is_active: true, list_options: [] },
@@ -57,23 +57,10 @@ test('missing, zero, false, invalid values and unavailable fields retain correct
   assert.deepEqual(order(rows, [{ field: 'metadata:999', direction: 'asc' }, criteria[1]]), [3, 2, 1, 4]);
 });
 
-test('legacy preference migrates and malformed or duplicate criteria are rejected', () => {
-  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  const entries = new Map([['item_sortBy', 'date'], ['item_sortOrder', 'desc']]);
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => entries.get(key) ?? null } });
-  const originalWarning = console.warn;
-  try {
-    assert.deepEqual(readItemSortCriteria('new'), [{ field: 'date', direction: 'desc' }]);
-    entries.set('new', JSON.stringify([{ field: 'metadata:3', direction: 'asc' }, { field: 'name', direction: 'desc' }]));
-    assert.deepEqual(readItemSortCriteria('new'), [{ field: 'metadata:3', direction: 'asc' }, { field: 'name', direction: 'desc' }]);
-    let warned = false;
-    console.warn = () => { warned = true; };
-    entries.set('new', JSON.stringify([{ field: 'name', direction: 'asc' }, { field: 'name', direction: 'desc' }]));
-    assert.deepEqual(readItemSortCriteria('new'), [{ field: 'date', direction: 'desc' }]);
-    assert.equal(warned, true);
-  } finally {
-    console.warn = originalWarning;
-    if (original) Object.defineProperty(globalThis, 'localStorage', original);
-    else delete globalThis.localStorage;
-  }
+test('server criteria are validated before use', () => {
+  const criteria = [{ field: 'metadata:3', direction: 'asc' }, { field: 'name', direction: 'desc' }];
+  assert.deepEqual(parseItemSortCriteria(criteria), criteria);
+  assert.throws(() => parseItemSortCriteria([{ field: 'name', direction: 'asc' }, { field: 'name', direction: 'desc' }]));
+  assert.throws(() => parseItemSortCriteria([]));
+  assert.throws(() => parseItemSortCriteria([{ field: 'metadata:0', direction: 'asc' }]));
 });

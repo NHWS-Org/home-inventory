@@ -62,9 +62,10 @@ def test_sqlite_bootstrap_and_migrations(tmp_path, legacy_schema, starting_revis
             "security_audit", "notification_events", "notification_preferences",
             "push_subscriptions", "push_deliveries",
             "scheduled_triggers", "trigger_runs", "trigger_subscriptions",
+            "user_sort_preferences", "container_sort_preferences",
         }.issubset(tables)
         assert connection.execute(
             text("SELECT version_num FROM alembic_version")
-        ).scalar_one() == "c2d3e4f5a6b7"
+        ).scalar_one() == "d3e4f5a6b7c8"
         assert "notification_rules" not in tables
     engine.dispose()
