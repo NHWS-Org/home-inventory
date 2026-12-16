@@ -38,6 +38,13 @@ Modificando la ricerca nel dettaglio, la navigazione si aggiorna mostrando solo
 i contenitori corrispondenti. Il testo cercato resta nell'URL e viene mantenuto
 passando al contenitore precedente o successivo e tornando all'elenco.
 
+Nel dettaglio degli item, **Filtri e ordinamento** permette di combinare più
+criteri, anche per metadati attivi, impostando direzione e precedenza di ciascuno.
+I valori mancanti sono sempre in fondo; i campi elenco sono ordinati per etichetta.
+Restano prioritari gli item non completati e la priorità nelle liste, e gli item
+con quantità zero restano in fondo negli inventari. La configurazione è salvata
+nel browser separatamente per ogni contenitore.
+
 ### HTTPS e certificati frontend
 
 Nginx espone HTTP sulla porta 80 solo per il redirect permanente (308) verso
@@ -570,6 +577,12 @@ for that container type instead.
 Changing the search in a detail page updates navigation to matching containers
 only. The search stays in the URL and is preserved when moving to neighboring
 containers or returning to the list.
+
+In item details, **Filtri e ordinamento** supports multiple sort criteria,
+including active metadata, with independently configurable direction and
+precedence. Missing values always come last, and list metadata use display labels.
+Checklist completion and priority remain primary; inventory items with zero
+quantity remain last. Settings are saved in the browser per container.
 
 ### Frontend HTTPS
 
