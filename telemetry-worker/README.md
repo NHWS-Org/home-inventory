@@ -6,6 +6,10 @@
 
 ## Deploy
 
+**IT** — Il Worker richiede Node.js 22.19.0 o successivo per gli strumenti di build e deploy.
+
+**EN** — The Worker requires Node.js 22.19.0 or later for its build and deployment tools.
+
 ```bash
 cd telemetry-worker
 npx wrangler login

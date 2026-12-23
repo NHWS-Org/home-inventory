@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "build": "node ../scripts/inject-d1-id.js && node -c src/index.js",
@@ -16,6 +16,6 @@
   "allowScripts": {
     "esbuild@0.28.2": true,
     "fsevents@2.3.3": true,
-    "workerd@1.20261023.1": true
+    "workerd@1.20261217.1": true
   }
 }
